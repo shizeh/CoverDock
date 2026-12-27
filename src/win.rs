@@ -1,0 +1,219 @@
+//! Tout ce qui parle directement à Windows.
+use crate::geom::{covers, Rect};
+use std::{ffi::c_void, ptr::null};
+use windows_sys::{
+    core::w,
+    Win32::{
+        Foundation::{GetLastError, ERROR_ALREADY_EXISTS, ERROR_SUCCESS, HANDLE, HWND, POINT, RECT, WAIT_OBJECT_0},
+        Graphics::{
+            Dwm::{DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND},
+            Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTOPRIMARY},
+        },
+        System::{
+            Registry::*,
+            Threading::{CreateEventW, SetEvent, WaitForSingleObject},
+        },
+        UI::{HiDpi::GetDpiForWindow, WindowsAndMessaging::*},
+    },
+};
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain([0]).collect()
+}
+fn rect(r: RECT) -> Rect {
+    Rect { x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top }
+}
+pub fn hwnd(h: isize) -> HWND {
+    h as HWND
+}
+
+pub fn alert(text: &str) {
+    unsafe { MessageBoxW(std::ptr::null_mut(), wide(text).as_ptr(), w!("CoverDock"), MB_ICONERROR) };
+}
+
+pub fn window_rect(h: HWND) -> Rect {
+    let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    unsafe { GetWindowRect(h, &mut r) };
+    rect(r)
+}
+
+pub fn cursor_x() -> i32 {
+    let mut p = POINT { x: 0, y: 0 };
+    unsafe { GetCursorPos(&mut p) };
+    p.x
+}
+
+/// La barre des tâches principale et ce qui l'entoure.
+pub struct Taskbar {
+    pub hwnd: HWND,
+    pub rect: Rect,
+    /// Bord gauche de la zone de l'horloge.
+    pub tray_left: i32,
+    pub screen: Rect,
+    pub work: Rect,
+    pub scale: f64,
+}
+
+pub fn taskbar() -> Option<Taskbar> {
+    unsafe {
+        let h = FindWindowW(w!("Shell_TrayWnd"), null());
+        if h.is_null() {
+            return None;
+        }
+        let bar = window_rect(h);
+        let tray = FindWindowExW(h, std::ptr::null_mut(), w!("TrayNotifyWnd"), null());
+        let tray_left = if tray.is_null() { bar.right() } else { window_rect(tray).x };
+        let mut m: MONITORINFO = std::mem::zeroed();
+        m.cbSize = size_of::<MONITORINFO>() as u32;
+        GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTOPRIMARY), &mut m);
+        let scale = f64::from(GetDpiForWindow(h).max(96)) / 96.0;
+        Some(Taskbar { hwnd: h, rect: bar, tray_left, screen: rect(m.rcMonitor), work: rect(m.rcWork), scale })
+    }
+}
+
+impl Taskbar {
+    /// Faux quand elle est masquée automatiquement ou derrière un jeu en plein écran.
+    pub fn shown(&self, ours: &[HWND]) -> bool {
+        let seen = self.rect.bottom().min(self.screen.bottom()) - self.rect.y.max(self.screen.y);
+        if seen * 2 < self.rect.h {
+            return false;
+        }
+        unsafe {
+            let front = GetForegroundWindow();
+            if front.is_null() || front == self.hwnd || ours.contains(&front) || !covers(window_rect(front), self.screen) {
+                return true;
+            }
+            let mut name = [0u16; 64];
+            let n = GetClassNameW(front, name.as_mut_ptr(), 64).max(0) as usize;
+            // Le bureau, le menu Démarrer et la vue des tâches couvrent aussi l'écran.
+            matches!(String::from_utf16_lossy(&name[..n]).as_str(),
+                "Progman" | "WorkerW" | "Windows.UI.Core.CoreWindow" | "XamlExplorerHostIslandWindow")
+        }
+    }
+}
+
+pub fn prepare_bar(h: HWND) {
+    unsafe {
+        let ex = GetWindowLongPtrW(h, GWL_EXSTYLE) | (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) as isize;
+        SetWindowLongPtrW(h, GWL_EXSTYLE, ex);
+    }
+}
+
+/// Pose le lecteur sur la barre et l'y remet si Windows a fait passer la barre devant.
+pub fn place_bar(h: HWND, taskbar: HWND, r: Rect) {
+    unsafe {
+        let mut above = GetWindow(taskbar, GW_HWNDPREV);
+        let mut on_top = false;
+        for _ in 0..500 {
+            if above.is_null() || above == h {
+                on_top = above == h;
+                break;
+            }
+            above = GetWindow(above, GW_HWNDPREV);
+        }
+        if !on_top || window_rect(h) != r || IsWindowVisible(h) == 0 {
+            SetWindowPos(h, HWND_TOPMOST, r.x, r.y, r.w, r.h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        }
+    }
+}
+pub fn hide(h: HWND) {
+    unsafe {
+        if IsWindowVisible(h) != 0 {
+            ShowWindow(h, SW_HIDE);
+        }
+    }
+}
+pub fn place_panel(h: HWND, r: Rect) {
+    unsafe {
+        let round = DWMWCP_ROUND;
+        DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE as u32, (&raw const round).cast::<c_void>(), 4);
+        // Pas de liseré autour (DWMWA_COLOR_NONE).
+        let none = 0xFFFF_FFFEu32;
+        DwmSetWindowAttribute(h, DWMWA_BORDER_COLOR as u32, (&raw const none).cast::<c_void>(), 4);
+        SetWindowPos(h, HWND_TOPMOST, r.x, r.y, r.w, r.h, SWP_NOACTIVATE);
+    }
+}
+pub fn foreground() -> HWND {
+    unsafe { GetForegroundWindow() }
+}
+
+/// Clair ou sombre, pour la barre des tâches (`true`) ou les applications.
+pub fn light(taskbar: bool) -> bool {
+    let name = wide(if taskbar { "SystemUsesLightTheme" } else { "AppsUseLightTheme" });
+    let (mut v, mut n) = (0u32, 4u32);
+    let r = unsafe {
+        RegGetValueW(HKEY_CURRENT_USER, w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"), name.as_ptr(),
+            RRF_RT_REG_DWORD, std::ptr::null_mut(), (&raw mut v).cast(), &mut n)
+    };
+    r == ERROR_SUCCESS && v != 0
+}
+
+const RUN: windows_sys::core::PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+pub fn autostart() -> bool {
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN, w!("CoverDock"), RRF_RT_REG_SZ, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) == ERROR_SUCCESS }
+}
+pub fn set_autostart(on: bool) -> bool {
+    unsafe {
+        if !on {
+            return RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, w!("CoverDock")) == ERROR_SUCCESS;
+        }
+        let Ok(exe) = std::env::current_exe() else { return false };
+        let v = wide(&format!("\"{}\"", exe.display()));
+        RegSetKeyValueW(HKEY_CURRENT_USER, RUN, w!("CoverDock"), REG_SZ, v.as_ptr().cast(), (v.len() * 2) as u32) == ERROR_SUCCESS
+    }
+}
+
+/// Le canal local de Discord, s'il est ouvert.
+pub fn discord_pipe() -> Option<std::fs::File> {
+    (0..10).find_map(|i| std::fs::OpenOptions::new().read(true).write(true).open(format!(r"\\.\pipe\discord-ipc-{i}")).ok())
+}
+
+/// Ouvre une adresse dans le navigateur de la personne.
+pub fn open_url(url: &str) {
+    unsafe { windows_sys::Win32::UI::Shell::ShellExecuteW(std::ptr::null_mut(), w!("open"), wide(url).as_ptr(), null(), null(), SW_SHOWNORMAL) };
+}
+
+/// L'app s'appelait « Lecteur » avant la 0.5 : reprend sa connexion, ses réglages et son démarrage auto.
+pub fn from_old_name(dir: &std::path::Path) {
+    let old = dir.with_file_name("Lecteur");
+    if !dir.exists() && old.exists() && std::fs::rename(&old, dir).is_ok() {
+        let _ = std::fs::rename(dir.join("reglages.json"), dir.join("settings.json"));
+    }
+    if unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, w!("Lecteur")) } == ERROR_SUCCESS {
+        set_autostart(true);
+    }
+}
+
+/// Pour n'avoir qu'un seul fichier à télécharger, le chargeur de WebView2 (de Microsoft) est rangé
+/// dans l'exe. Il est posé dans le dossier de l'app et chargé avant le premier appel. Voir build.sh.
+#[cfg(embed_loader)]
+pub fn load_webview2(dir: &std::path::Path) -> std::io::Result<()> {
+    const DLL: &[u8] = include_bytes!(env!("COVERDOCK_LOADER"));
+    let path = dir.join("WebView2Loader.dll");
+    if std::fs::read(&path).ok().as_deref() != Some(DLL) {
+        std::fs::write(&path, DLL)?;
+    }
+    let name = wide(&path.to_string_lossy());
+    if unsafe { windows_sys::Win32::System::LibraryLoader::LoadLibraryW(name.as_ptr()) }.is_null() {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// Une seule copie à la fois : relancer l'app ouvre le panneau de celle qui tourne.
+pub struct Single(HANDLE);
+impl Single {
+    pub fn new() -> Option<Self> {
+        unsafe {
+            let e = CreateEventW(null(), 0, 0, w!("Local\\CoverDockOpen"));
+            if GetLastError() == ERROR_ALREADY_EXISTS {
+                SetEvent(e);
+                return None;
+            }
+            Some(Self(e))
+        }
+    }
+    pub fn asked(&self) -> bool {
+        unsafe { WaitForSingleObject(self.0, 0) == WAIT_OBJECT_0 }
+    }
+}

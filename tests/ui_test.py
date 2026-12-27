@@ -1,0 +1,105 @@
+"""Barre et panneau avec un faux Rust. Lancer : python3 tests/ui_test.py [dossier des captures]"""
+import base64, pathlib, sys
+from playwright.sync_api import sync_playwright
+ROOT = pathlib.Path(__file__).parent.parent; OUT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else '/tmp')
+CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https:"
+def svg(c1, c2, n): return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><rect width="9" height="9" fill="{c1}"/><circle cx="{3+n%4}" cy="{3+n%3}" r="2.400" fill="{c2}"/><path d="M0 {5+n%3}L9 {7-n%3}V9H0z" fill="{c2}" opacity=".6"/></svg>'
+COL = [('#b8325e','#f0a06b'),('#1f2a63','#c9c4f2'),('#0d6b52','#e7d9a0'),('#7a2e12','#f3c05a'),('#2a5a8c','#bfe3ec'),('#4b2a6b','#e58fb4')]
+def serve(r):
+    u = r.request.url
+    if 'img.test' in u:
+        n = int(u.rsplit('/', 1)[1]); return r.fulfill(body=svg(*COL[n % 6], n), content_type='image/svg+xml') if n < 90 else r.abort()
+    f = ROOT/'ui'/u.split('?')[0].rsplit('/', 1)[1]
+    r.fulfill(body=f.read_bytes(), content_type={'html': 'text/html', 'js': 'text/javascript', 'css': 'text/css', 'svg': 'image/svg+xml'}[f.suffix[1:]], headers={'Content-Security-Policy': CSP})
+IMG = 'https://img.test/'
+STATE = dict(t='state', active=True, playing=True, name='Dernier métro', artist='Léa Morel', id='i.1', img=IMG+'0', thumb=IMG+'0', pos=74, dur=192, link='https://music.apple.com/fr/song/77', loading=False, shuffle=True, repeat=0, volume=.6, context=dict(id='p.1', name='Nuit blanche'))
+LISTS = [dict(id=f'p.{i}', name=n, img=IMG+str(i)) for i, n in enumerate(['Été à la mer', 'Nuit blanche', 'Sur la route', 'Café du matin', 'Concentration', '<img src=x onerror=alert(1)>'])] + [dict(id='p.9', name='Sans pochette', img='')]
+SONGS = [dict(id=f'i.{i}', name=n, artist=a, ms=180000+i*7000, img=IMG+str(i), ok=i != 4) for i, (n, a) in enumerate([('Quai numéro 9','Les Lampadaires'),('Dernier métro','Léa Morel'),('Bleu pétrole','Anton Vire'),('Ralentir','Léa Morel'),('Titre retiré','Inconnu'),('Un très long titre qui ne tient pas du tout sur la ligne','Orchestre du dimanche soir')])]
+CFG = dict(t='config', view='A', theme='system', lang='en', dark=True, taskbarLight=False, mediaKeys=True, solo=False, nightLogo=False, version='0.3.0', author='Baptiste Shizeh', links=['Website', 'GitHub'], look=dict(panel=None, accent='#e8203f', back='none', color='#26262b', opacity=80, text=None, radius=6, width=170, title=True, artist=True, progress=False, round=False, controls='hover'), discord=False, discordId='', discordAsk=True, discordTold=True, discordSays='', autostart=False, keysLater=False)
+WORDS = '''<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><div><p begin="00:05.000" end="0" ttm:agent="v1">La la la, première ligne</p><p begin="0:30.5" end="0" ttm:agent="v1">Une ligne de test inventée</p><p begin="1:10.200" end="0" ttm:agent="v1">Celle-ci est chantée maintenant</p><p begin="1:25" end="0" ttm:agent="v2">La deuxième voix répond ici</p><p begin="95.5s" end="0" ttm:agent="v1">Et encore une ligne après</p><p begin="1:50" end="0" ttm:agent="v1">Puis la fin du faux texte</p></div></body></tt>'''
+def main():
+    with sync_playwright() as p:
+        b = p.chromium.launch(); errs = []
+        def page(name, w, h, lang='fr'):
+            pg = b.new_page(viewport=dict(width=w, height=h), device_scale_factor=2); pg.route('**/*', serve)
+            pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' and 'ERR_FAILED' not in m.text else None)
+            pg.on('dialog', lambda d: errs.append('dialog'))
+            pg.add_init_script('window.sent=[];window.ipc={postMessage:m=>sent.push(JSON.parse(m))}'); pg.goto('https://app.test/'+name+'?lang='+lang); return pg
+        on = lambda pg, m: pg.evaluate('m=>__on(m)', m); sent = lambda pg: pg.evaluate('sent.pop()')
+        shot = lambda pg, n: (pg.wait_for_timeout(1500), pg.screenshot(path=str(OUT/f'{n}.png')))
+        pg = page('panel.html', 360, 640); on(pg, CFG)
+        assert pg.locator('#gateTitle').is_visible(); on(pg, dict(t='status', s='offline')); pg.click('#gateBtn'); assert sent(pg) == dict(t='reload')
+        on(pg, dict(t='status', s='signedOut')); shot(pg, 'gate'); pg.click('#gateBtn'); assert sent(pg) == dict(t='signIn')
+        on(pg, dict(t='status', s='ready')); assert pg.locator('#now').is_visible()
+        on(pg, STATE); on(pg, dict(t='playlists', items=LISTS)); shot(pg, 'A')
+        pg.context.grant_permissions(['clipboard-read', 'clipboard-write']); pg.mouse.move(5, 600); pg.wait_for_timeout(250); assert pg.evaluate("getComputedStyle(document.getElementById('share')).opacity") == '0'; pg.hover('#cover'); shot(pg, 'lien'); pg.mouse.move(5, 600); t = pg.locator('.ttl').bounding_box(); assert t['height'] < 80, t; pg.keyboard.press('Control+c'); pg.wait_for_timeout(100); assert pg.evaluate('navigator.clipboard.readText()') == STATE['link'] and pg.inner_text('#toast') == 'Lien copié.'; assert 'Baptiste Shizeh' in pg.text_content('#about')
+        pg.click('#repeat'); assert sent(pg) == dict(t='repeat', mode=2)
+        # Paroles : la bonne ligne est mise en avant, un clic y va.
+        pg.click('#words'); assert sent(pg) == dict(t='lyrics'); on(pg, dict(t='lyrics', id='autre', ttml=WORDS)); assert pg.locator('#lines button').count() == 0
+        on(pg, dict(t='lyrics', id='i.1', ttml=WORDS)); assert pg.inner_text('#lines .on') == 'Celle-ci est chantée maintenant'; assert pg.locator('#lines .right').count() == 1; assert pg.locator('#vol').is_visible(); shot(pg, 'paroles')
+        pg.locator('#lines button >> nth=1').evaluate('e=>e.click()'); assert sent(pg) == dict(t='seek', s=30.5); assert 'Une ligne' in pg.inner_text('#lines .on')
+        on(pg, dict(t='lyrics', id='i.1', ttml='')); assert 'Pas de paroles' in pg.inner_text('#lines')
+        on(pg, dict(t='lyrics', id='i.1', ttml=None)); assert 'Impossible' in pg.inner_text('#lines')
+        on(pg, {**STATE, 'id': 'i.2', 'loading': True}); assert sent(pg) is None or sent(pg) != dict(t='lyrics'); on(pg, {**STATE, 'id': 'i.2'}); assert sent(pg) == dict(t='lyrics')
+        on(pg, STATE); pg.click('#words'); pg.evaluate('sent.length=0'); assert pg.locator('#big').is_visible()
+        # La position avance toute seule.
+        import time; on(pg, {**STATE, 'at': int(time.time()*1000) - 5000}); assert pg.inner_text('#pos') == '1:19'
+        pg.locator('#seek').evaluate("e=>{e.value=100;e.dispatchEvent(new Event('input'));}"); on(pg, STATE); assert pg.inner_text('#pos') == '1:40'
+        pg.locator('#seek').evaluate("e=>e.dispatchEvent(new Event('change'))"); assert sent(pg) == dict(t='seek', s=100)
+        pg.click('#nowFind'); assert pg.evaluate('document.activeElement.id') == 'q'; pg.click('#libBack'); pg.click('#lib'); assert pg.locator('.card').count() == 7; shot(pg, 'A-playlists')
+        pg.fill('#q', 'ete'); assert pg.locator('.card').count() == 1; pg.wait_for_timeout(450); s = sent(pg); assert s['t'] == 'search' and s['q'] == 'ete'
+        on(pg, dict(t='found', n=s['n']-1, items=SONGS)); assert pg.locator('#songs .song').count() == 0
+        on(pg, dict(t='found', n=s['n'], items=SONGS[:3], artists=[dict(id='artist.9', name='Léa Morel', img=IMG+'3'), dict(id='artist.8', name='Anton Vire', img=IMG+'4')], albums=[dict(id=f'album.{i}', name='Disque '+str(i), artist='Léa Morel', img=IMG+str(i)) for i in range(5)])); assert pg.locator('#songs .song').count() == 3; shot(pg, 'recherche')
+        pg.click('#artists .card >> nth=0'); assert pg.evaluate('sent.slice(-2)') == [dict(t='albums', id='artist.9'), dict(t='tracks', id='artist.9')]
+        on(pg, dict(t='albums', id='artist.9', items=[dict(id=f'album.{i}', name='Disque '+str(i), artist='x', img=IMG+str(i)) for i in range(5)])); on(pg, {'t': 'tracks', 'id': 'artist.9', 'from': 0, 'items': SONGS, 'more': False}); shot(pg, 'artiste')
+        pg.click('#discs .card >> nth=2'); assert sent(pg) == dict(t='tracks', id='album.2'); pg.click('#plBack'); assert pg.inner_text('#plName') == 'Léa Morel'; pg.click('#plBack')
+        pg.keyboard.press('Escape'); assert pg.locator('.card').count() == 7
+        pg.click('.card >> nth=1'); assert sent(pg) == dict(t='tracks', id='p.1')
+        T = lambda f, i, m: on(pg, {'t': 'tracks', 'id': 'p.1', 'from': f, 'items': i, 'more': m}); T(0, SONGS[:2], True); T(0, SONGS[:2], True); T(2, SONGS[2:], True); T(6, [], False); assert pg.locator('#tracks .song').count() == 6
+        shot(pg, 'titres'); pg.click('#tracks .song >> nth=3'); assert sent(pg) == dict(t='play', id='p.1', name='Nuit blanche', track='i.3')
+        on(pg, dict(t='open', settings=True)); shot(pg, 'reglages')
+        pg.locator('#dc').evaluate('e=>e.click()'); assert 'Application ID' in pg.inner_text('#toast') and not pg.is_checked('#dc')
+        pg.fill('#dcId', '12ab3456789012345678'); pg.locator('#dc').evaluate('e=>e.click()'); assert sent(pg) == dict(t='setDiscord', on=True, id='123456789012345678')
+        on(pg, {**CFG, 'discord': True, 'discordId': '123456789012345678', 'discordSays': 'closed'}); assert 'pas ouvert' in pg.inner_text('#dcSays'); on(pg, CFG)
+        pg.locator('#links button >> nth=1').scroll_into_view_if_needed(); shot(pg, 'credits'); pg.click('#links button >> nth=1'); assert sent(pg) == dict(t='openLink', n=1)
+        pg.locator('[name=logo][value=night]').evaluate('e=>e.click()'); assert sent(pg) == dict(t='setLogo', night=True); on(pg, {**CFG, 'nightLogo': True}); pg.locator('.logos').scroll_into_view_if_needed(); shot(pg, 'logo'); on(pg, CFG)
+        on(pg, {**CFG, 'discordAsk': False}); assert not pg.locator('#dcId').is_visible(); pg.locator('#dc').evaluate('e=>e.click()'); assert sent(pg)['on'] is True; on(pg, CFG)
+        pg.click('#toLook'); shot(pg, 'perso'); pg.click('#tiles button >> nth=2'); v = sent(pg); assert v['t'] == 'setLook' and v['v']['panel'] == '#1f1d47'; shot(pg, 'perso-nuit')
+        pg.evaluate('sent.length=0'); pg.fill('[data-pick=accent] input', '#zz'); assert sent(pg) is None
+        pg.fill('[data-pick=accent] input', '#00AA88'); assert sent(pg)['v']['accent'] == '#00aa88'
+        pg.click('#lookReset'); assert sent(pg)['v'] == CFG['look']; pg.keyboard.press('Escape'); assert pg.locator('#settings').is_visible()
+        pg.locator('[value=B]').evaluate('e=>e.click()'); assert sent(pg) == dict(t='setView', v='B')
+        on(pg, {**CFG, 'view': 'B', 'dark': False}); pg.click('#setBack'); assert pg.locator('#library').is_visible(); shot(pg, 'B')
+        pg.click('#miniOpen'); shot(pg, 'B-titre'); pg.keyboard.press('Escape'); assert pg.locator('#library').is_visible(); pg.keyboard.press('Escape'); assert sent(pg) == dict(t='closePanel')
+        on(pg, dict(t='playlists', items=None)); pg.click('#libMsg .cta'); assert sent(pg) == dict(t='playlists')
+        on(pg, dict(t='playlists', items=[])); assert 'pas encore' in pg.inner_text('#libMsg')
+        on(pg, dict(t='error', msg='<b>non</b>')); assert pg.inner_text('#toast') == '<b>non</b>'
+        # Animations coupées dans Windows : le fond doit quand même tout remplir.
+        rm = page('panel.html', 360, 640); rm.emulate_media(reduced_motion='reduce'); on(rm, CFG); on(rm, dict(t='status', s='ready')); on(rm, STATE); rm.wait_for_timeout(300); assert rm.locator('#bg img').bounding_box()['height'] > 700; rm.close()
+        # Petit écran : tout reste visible.
+        pg.set_viewport_size(dict(width=360, height=536)); pg.click('#miniOpen'); pg.wait_for_timeout(400); assert pg.locator('#lib').bounding_box()['y'] < 500; assert pg.locator('#big').bounding_box()['height'] > 120
+        br = page('bar.html', 170, 48); on(br, CFG); on(br, dict(t='status', s='ready')); on(br, STATE); assert br.inner_text('#name') == 'Dernier métro'
+        br.evaluate("document.body.style.background='#202020'"); shot(br, 'barre'); br.hover('#open', position=dict(x=15, y=20)); shot(br, 'barre-survol'); br.click('#next'); assert sent(br) == dict(t='next')
+        br.click('#open', position=dict(x=15, y=20)); assert sent(br) == dict(t='togglePanel')
+        br.mouse.move(50, 20); br.mouse.down(); br.mouse.move(15, 20, steps=4); br.mouse.up(); assert sent(br) == dict(t='dragEnd'); assert not any(m['t'] == 'togglePanel' for m in br.evaluate('sent.slice(-3)'))
+        br.click('#open', position=dict(x=15, y=20)); assert sent(br) == dict(t='togglePanel')
+        L = lambda n, w=170, **k: (br.set_viewport_size(dict(width=w, height=48)), on(br, {**CFG, 'look': {**CFG['look'], **k}}), shot(br, n))
+        L('b1'); L('b2', 200, back='cover', opacity=90, radius=10, progress=True); L('b3', 230, back='color', color='#15152b', opacity=90, radius=12, controls='always'); L('b4', back='color', color='#bfe8d4', opacity=95, radius=20, round=True); L('b5', 132, title=False, artist=False, controls='always')
+        br.mouse.wheel(0, -100); br.wait_for_timeout(50); assert sent(br) == dict(t='volume', v=.65); on(br, CFG)
+        br.set_viewport_size(dict(width=40, height=48)); assert not br.locator('#name').is_visible(); shot(br, 'barre-seule')
+        en = page('panel.html', 360, 640, 'en'); on(en, CFG); on(en, dict(t='status', s='ready')); on(en, STATE); on(en, dict(t='playlists', items=LISTS)); shot(en, 'en-A')
+        on(en, dict(t='open', settings=True)); shot(en, 'en-settings'); on(en, dict(t='error', msg='Couldn’t play {name}.', name='X')); assert en.inner_text('#toast') == 'Couldn’t play X.'
+        on(pg, dict(t='error', msg='Couldn’t play {name}.', name='X')); assert pg.inner_text('#toast') == 'Impossible de lire X.'
+        import re; seen = en.content() + en.evaluate("[...document.querySelectorAll('[aria-label],[title],[placeholder]')].map(e=>[e.title,e.placeholder,e.ariaLabel]).join()")
+        fr = pg.evaluate('Object.entries(FR)'); assert not [f for e, f in fr if e != f and len(f) > 6 and re.search(r'>\s*' + re.escape(f) + r'\s*<', seen)]
+        assert pg.evaluate('Object.keys(FR).sort().join()===Object.keys(ES).sort().join()')
+        es = page('panel.html', 360, 640, 'es'); on(es, {**CFG, 'lang': 'es'}); on(es, dict(t='status', s='ready')); on(es, STATE); on(es, dict(t='open', settings=True)); assert es.is_checked('[name=lang][value=es]'); es.locator('#lg').scroll_into_view_if_needed(); shot(es, 'es-settings')
+        es.locator('[name=lang][value=fr]').evaluate('e=>e.click()'); assert sent(es) == dict(t='setLang', v='fr'); es.click('#toLook'); shot(es, 'es-look')
+        keys = {e for e, _ in fr}; src = ''.join((ROOT/'ui'/n).read_text() for n in ('panel.js', 'bar.js', 'engine.js'))
+        used = set(re.findall(r"(?:tr|fail)\('([^']+)'", src)); assert used <= keys, used - keys
+        # Discord actif d'office : prévenu une fois, panneau ouvert, et on peut couper.
+        d = page('panel.html', 360, 640); C = {**CFG, 'discord': True, 'discordAsk': False, 'discordTold': False}; on(d, C); on(d, dict(t='status', s='ready')); on(d, STATE); d.evaluate('sent.length=0')
+        assert not d.locator('#note').is_visible(); on(d, dict(t='open', settings=False)); assert d.locator('#note').is_visible() and sent(d) == dict(t='discordTold'); shot(d, 'note')
+        d.click('#noteOff'); assert not d.locator('#note').is_visible() and sent(d) == dict(t='setDiscord', on=False, id=''); on(d, dict(t='open', settings=False)); assert not d.locator('#note').is_visible()
+        b.close(); assert not errs, errs; print('interface : OK')
+main()

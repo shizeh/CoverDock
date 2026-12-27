@@ -1,0 +1,556 @@
+//! Les trois fenêtres (moteur caché, barre, panneau) et ce qui circule entre elles.
+use crate::{
+    discord::{self, Song, Want},
+    geom::{panel_rect, place, Rect},
+    icons,
+    lang::Lang,
+    route::{from_engine, from_ui, Action, FromEngine, Ui},
+    settings::{Settings, Theme},
+    tray::{self, Tray},
+    win,
+};
+use serde_json::{json, Value};
+use std::{
+    borrow::Cow,
+    path::PathBuf,
+    sync::mpsc::{channel, Sender},
+    time::{Duration, Instant},
+};
+use tao::{
+    dpi::LogicalSize,
+    event::{Event, WindowEvent},
+    event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy},
+    platform::windows::{WindowBuilderExtWindows, WindowExtWindows},
+    window::{Window, WindowBuilder},
+};
+use windows_sys::Win32::Foundation::HWND;
+use wry::{
+    http::{header::CONTENT_TYPE, Response},
+    NewWindowResponse, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows,
+};
+
+const SITE: &str = "https://music.apple.com/";
+const UI_HOST: &str = "coverdock.localhost";
+const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https:";
+const TICK: Duration = Duration::from_millis(150);
+/// Sans nouvelles du site après ça : hors ligne, et on recharge.
+const PATIENCE: Duration = Duration::from_secs(20);
+/// Largeur du lecteur quand il ne reste que la pochette.
+const MINI: f64 = 40.0;
+/// Affichés dans les réglages.
+const AUTHOR: &str = "Baptiste Shizeh";
+const LINKS: &[(&str, &str)] = &[("Website", "https://shizeh.com"), ("GitHub", "https://github.com/shizeh")];
+/// Numéro de l'app Discord du projet. Vide : chacun met le sien dans les réglages.
+const DISCORD_ID: &str = "1586608221789880404";
+const BAR_GAP: f64 = 4.0;
+const PANEL: (f64, f64, f64) = (360.0, 640.0, 12.0);
+
+enum Msg {
+    Ui(String),
+    Engine(String),
+    Discord(&'static str),
+    Tray(Tray),
+}
+enum Later {
+    ClearData,
+    LoadSite,
+}
+
+struct App {
+    engine_win: Window,
+    engine: WebView,
+    bar_win: Window,
+    bar: WebView,
+    panel_win: Window,
+    panel: WebView,
+    settings: Settings,
+    path: PathBuf,
+    dirty: Option<Instant>,
+    keys_at_start: bool,
+    look: Value,
+    status: Value,
+    /// Dernier état et dernières playlists, pour une page qui vient de se charger.
+    cache: [Option<Value>; 2],
+    open: bool,
+    had_focus: bool,
+    closed_at: Option<Instant>,
+    grab: Option<i32>,
+    /// Position imposée par la souris pendant un glisser.
+    held: Option<Rect>,
+    busy: icons::Busy,
+    log: Vec<String>,
+    discord: Sender<Want>,
+    /// « on », « closed », « refused » ou « ».
+    discord_says: &'static str,
+    heard: bool,
+    asked_at: Instant,
+    later: Vec<(Instant, Later)>,
+    single: win::Single,
+}
+
+pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let Some(single) = win::Single::new() else { return Ok(()) };
+    let dir = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("CoverDock");
+    win::from_old_name(&dir);
+    std::fs::create_dir_all(&dir)?;
+    #[cfg(embed_loader)]
+    win::load_webview2(&dir)?;
+    let path = dir.join("settings.json");
+    let settings = Settings::load(&path);
+    let mut lang = settings.lang;
+
+    let events: EventLoop<Msg> = EventLoopBuilder::with_user_event().build();
+    let mut context = WebContext::new(Some(dir.join("WebView2")));
+    // Identiques pour les trois pages : WebView2 l'exige quand elles partagent un dossier.
+    let args = format!(
+        "--disable-features=msWebOOUI,msPdfOOUI,CalculateNativeWinOcclusion,IntensiveWakeUpThrottling{} --autoplay-policy=no-user-gesture-required \
+         --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows",
+        if settings.media_keys { "" } else { ",HardwareMediaKeyHandling" }
+    );
+
+    let bar_win = WindowBuilder::new().with_title("CoverDock taskbar").with_visible(false).with_decorations(false).with_transparent(true)
+        .with_resizable(false).with_focusable(false).with_focused(false).with_skip_taskbar(true).with_undecorated_shadow(false)
+        .with_inner_size(LogicalSize::new(170.0, 48.0)).build(&events)?;
+    win::prepare_bar(win::hwnd(bar_win.hwnd()));
+    let panel_win = WindowBuilder::new().with_title("CoverDock").with_visible(false).with_decorations(false).with_resizable(false)
+        .with_always_on_top(true).with_skip_taskbar(true).with_undecorated_shadow(false).with_background_color((28, 28, 30, 255))
+        .with_inner_size(LogicalSize::new(PANEL.0, PANEL.1)).build(&events)?;
+    let engine_win = WindowBuilder::new().with_title(sign_in_title(lang)).with_visible(false)
+        .with_inner_size(LogicalSize::new(1100.0, 760.0)).build(&events)?;
+
+    let bar = ui_page(&mut context, &bar_win, "bar.html", true, &args, lang, events.create_proxy())?;
+    let panel = ui_page(&mut context, &panel_win, "panel.html", false, &args, lang, events.create_proxy())?;
+    let start = json!({ "volume": settings.volume, "last": settings.last });
+    let proxy = events.create_proxy();
+    let engine = WebViewBuilder::new_with_web_context(&mut context)
+        .with_url(SITE)
+        .with_devtools(false)
+        .with_additional_browser_args(&args)
+        .with_initialization_script(format!("window.__coverdockStart={start};\n{}", include_str!("../ui/engine.js")))
+        .with_navigation_handler(|url| url == "about:blank" || apple(&url))
+        .with_new_window_req_handler(|_, _| NewWindowResponse::Allow)
+        .with_ipc_handler(move |r| {
+            if r.uri().host() == Some("music.apple.com") {
+                let _ = proxy.send_event(Msg::Engine(r.into_body()));
+            }
+        })
+        .build(&engine_win)?;
+
+    let (discord, wants) = channel();
+    let proxy = events.create_proxy();
+    std::thread::spawn(move || discord::run(&wants, win::discord_pipe, |s| drop(proxy.send_event(Msg::Discord(s)))));
+    let mut app = App {
+        discord, discord_says: "",
+        engine_win, engine, bar_win, bar, panel_win, panel,
+        keys_at_start: settings.media_keys,
+        settings, path, dirty: None, look: Value::Null,
+        status: json!({ "t": "status", "s": "loading" }),
+        cache: [None, None],
+        open: false, had_focus: false, closed_at: None, grab: None, held: None, busy: icons::watch(), log: vec![],
+        heard: false, asked_at: Instant::now(), later: vec![], single,
+    };
+    let proxy = events.create_proxy();
+    // Sans icône (rare), l'app marche quand même : la barre et ses réglages suffisent.
+    let send = move |t| drop(proxy.send_event(Msg::Tray(t)));
+    let mut tray = tray::show(app.settings.night_logo, lang, send.clone()).ok();
+    let mut night = app.settings.night_logo;
+    app.tick();
+    events.run(move |event, _, flow| {
+        let _keep = &context;
+        let mut quit = false;
+        match event {
+            Event::UserEvent(Msg::Ui(m)) => quit = app.from_ui(&m),
+            Event::UserEvent(Msg::Engine(m)) => app.from_engine(&m),
+            Event::UserEvent(Msg::Tray(t)) => match t {
+                Tray::Quit => quit = app.from_ui(r#"{"t":"quit"}"#),
+                Tray::Settings => app.open_panel(true),
+                Tray::Toggle => app.tell_engine(&json!({ "t": "toggle" })),
+                Tray::Next => app.tell_engine(&json!({ "t": "next" })),
+                // Le clic vient lui-même de fermer le panneau : ne pas le rouvrir aussitôt.
+                Tray::Open if app.closed_at.is_some_and(|c| c.elapsed() < Duration::from_millis(400)) => {}
+                Tray::Open if app.open => app.close_panel(),
+                Tray::Open => app.open_panel(false),
+            },
+            Event::UserEvent(Msg::Discord(s)) => app.discord_says = s,
+            Event::WindowEvent { event: WindowEvent::CloseRequested, window_id, .. } => {
+                if window_id == app.engine_win.id() {
+                    app.engine_win.set_visible(false);
+                } else if window_id == app.panel_win.id() {
+                    app.close_panel();
+                }
+            }
+            Event::NewEvents(_) => app.tick(),
+            _ => {}
+        }
+        if night != app.settings.night_logo {
+            night = app.settings.night_logo;
+            if let Some(t) = &tray {
+                let _ = t.set_icon(tray::logo(night));
+            }
+        }
+        if lang != app.settings.lang {
+            lang = app.settings.lang;
+            // Le menu de l'icône est refait : l'ancienne icône part avant que la nouvelle arrive.
+            drop(tray.take());
+            tray = tray::show(night, lang, send.clone()).ok();
+        }
+        if quit {
+            // Retirée avant de partir, sinon elle resterait là jusqu'au passage de la souris.
+            drop(tray.take());
+            app.save();
+        }
+        *flow = if quit { ControlFlow::Exit } else { ControlFlow::WaitUntil(Instant::now() + TICK) };
+    })
+}
+
+fn apple(url: &str) -> bool {
+    url.parse::<wry::http::Uri>().is_ok_and(|u| {
+        u.scheme_str() == Some("https") && u.host().is_some_and(|h| h == "apple.com" || h.ends_with(".apple.com"))
+    })
+}
+
+/// `load_url` ne traduit pas l'adresse interne comme le fait la création de la page.
+fn ui_url(page: &str, lang: Lang) -> String {
+    format!("https://{UI_HOST}/{page}?lang={}", lang.code())
+}
+fn sign_in_title(lang: Lang) -> &'static str {
+    lang.pick("Sign in to Apple Music", "Connexion à Apple Music", "Iniciar sesión en Apple Music")
+}
+fn address(page: &str, lang: Lang) -> String {
+    format!("coverdock://localhost/{page}?lang={}", lang.code())
+}
+
+fn ui_page(context: &mut WebContext, window: &Window, page: &str, clear: bool, args: &str, lang: Lang, proxy: EventLoopProxy<Msg>) -> wry::Result<WebView> {
+    let mut page_builder = WebViewBuilder::new_with_web_context(context);
+    if !clear {
+        page_builder = page_builder.with_background_color((28, 28, 30, 255));
+    }
+    page_builder
+        .with_custom_protocol("coverdock".into(), |_, req| {
+            let (body, kind): (&'static [u8], _) = match req.uri().path() {
+                "/bar.html" => (include_bytes!("../ui/bar.html"), "text/html"),
+                "/bar.css" => (include_bytes!("../ui/bar.css"), "text/css"),
+                "/bar.js" => (include_bytes!("../ui/bar.js"), "text/javascript"),
+                "/panel.html" => (include_bytes!("../ui/panel.html"), "text/html"),
+                "/panel.css" => (include_bytes!("../ui/panel.css"), "text/css"),
+                "/panel.js" => (include_bytes!("../ui/panel.js"), "text/javascript"),
+                "/logo-day.svg" => (include_bytes!("../ui/logo-day.svg"), "image/svg+xml"),
+                "/logo-night.svg" => (include_bytes!("../ui/logo-night.svg"), "image/svg+xml"),
+                "/i18n.js" => (include_bytes!("../ui/i18n.js"), "text/javascript"),
+                "/common.js" => (include_bytes!("../ui/common.js"), "text/javascript"),
+                _ => return Response::builder().status(404).body(Cow::Borrowed(&b""[..])).unwrap(),
+            };
+            Response::builder().header(CONTENT_TYPE, kind).header("Content-Security-Policy", CSP).body(Cow::Borrowed(body)).unwrap()
+        })
+        .with_https_scheme(true)
+        .with_url(address(page, lang))
+        .with_transparent(clear)
+        .with_devtools(false)
+        .with_browser_accelerator_keys(false)
+        .with_default_context_menus(false)
+        .with_additional_browser_args(args)
+        .with_navigation_handler(|url| url.starts_with("coverdock://localhost/") || url.starts_with("https://coverdock.localhost/"))
+        .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+        .with_ipc_handler(move |r| {
+            if r.uri().host() == Some(UI_HOST) {
+                let _ = proxy.send_event(Msg::Ui(r.into_body()));
+            }
+        })
+        .build(window)
+}
+
+impl App {
+    fn h(w: &Window) -> HWND {
+        win::hwnd(w.hwnd())
+    }
+    fn show(&self, m: &Value) {
+        let js = format!("window.__on&&__on({m})");
+        let _ = self.bar.evaluate_script(&js);
+        let _ = self.panel.evaluate_script(&js);
+    }
+    fn tell_panel(&self, m: &Value) {
+        let _ = self.panel.evaluate_script(&format!("window.__on&&__on({m})"));
+    }
+    fn tell_engine(&self, m: &Value) {
+        let _ = self.engine.evaluate_script(&format!("window.__coverdock&&__coverdock.cmd({m})"));
+    }
+    fn touch(&mut self) {
+        self.dirty.get_or_insert_with(Instant::now);
+    }
+    fn save(&mut self) {
+        if self.dirty.take().is_some() {
+            let _ = self.settings.save(&self.path);
+        }
+    }
+    fn set_status(&mut self, s: Value) {
+        if s != self.status {
+            self.status = s;
+            self.show(&self.status);
+        }
+    }
+    fn load_site(&mut self) {
+        self.heard = false;
+        self.asked_at = Instant::now();
+        let _ = self.engine.load_url(SITE);
+    }
+
+    fn config(&self) -> Value {
+        let s = &self.settings;
+        let dark = match s.theme {
+            Theme::Dark => true,
+            Theme::Light => false,
+            Theme::System => !win::light(false),
+        };
+        json!({ "t": "config", "view": s.view, "theme": s.theme, "lang": s.lang, "dark": dark, "taskbarLight": win::light(true),
+            "mediaKeys": s.media_keys, "solo": s.solo, "nightLogo": s.night_logo, "version": env!("CARGO_PKG_VERSION"), "author": AUTHOR, "links": LINKS.iter().map(|l| l.0).collect::<Vec<_>>(), "look": s.look,
+            "discord": s.discord, "discordTold": s.discord_told, "discordId": s.discord_id, "discordAsk": DISCORD_ID.is_empty(), "discordSays": if s.discord { self.discord_says } else { "" }, "keysLater": s.media_keys != self.keys_at_start, "autostart": win::autostart() })
+    }
+    fn refresh_config(&mut self) {
+        let c = self.config();
+        if c != self.look {
+            self.look = c;
+            self.show(&self.look);
+        }
+    }
+
+    /// Rend vrai s'il faut quitter.
+    fn from_ui(&mut self, body: &str) -> bool {
+        let ui = match from_ui(body) {
+            Some(Action::Engine(m)) => {
+                if m["t"] == "volume" {
+                    if let Some(v) = m["v"].as_f64() {
+                        self.settings.volume = v.clamp(0.0, 1.0);
+                        self.touch();
+                    }
+                }
+                self.tell_engine(&m);
+                return false;
+            }
+            Some(Action::Ui(ui)) => ui,
+            None => return false,
+        };
+        match ui {
+            Ui::Ready => {
+                self.look = self.config();
+                self.show(&self.look);
+                self.show(&self.status);
+                for m in self.cache.iter().flatten() {
+                    self.show(m);
+                }
+                // Rechargée pendant qu'on la regardait (changement de langue) : retour aux réglages.
+                if self.open {
+                    self.tell_panel(&json!({ "t": "open", "settings": true }));
+                }
+            }
+            Ui::TogglePanel if self.open => self.close_panel(),
+            Ui::TogglePanel => self.open_panel(false),
+            Ui::OpenSettings => self.open_panel(true),
+            Ui::ClosePanel => self.close_panel(),
+            Ui::DragStart => self.grab = Some(win::cursor_x() - win::window_rect(Self::h(&self.bar_win)).x),
+            Ui::Drag => {
+                if let (Some(grab), Some(tb)) = (self.grab, win::taskbar()) {
+                    let now = win::window_rect(Self::h(&self.bar_win));
+                    let x = (win::cursor_x() - grab).min(tb.tray_left - now.w).max(tb.rect.x);
+                    self.settings.offset = Some(f64::from(tb.tray_left - x - now.w) / tb.scale);
+                    self.held = Some(Rect { x, y: tb.rect.y, w: now.w, h: tb.rect.h });
+                    self.close_panel();
+                    self.place_bar();
+                }
+            }
+            Ui::DragEnd => {
+                // Lâché : il glisse dans l'espace libre le plus proche.
+                (self.grab, self.held) = (None, None);
+                self.touch();
+            }
+            Ui::SignIn => {
+                self.close_panel();
+                self.engine_win.set_visible(true);
+                self.engine_win.set_focus();
+            }
+            Ui::SignOut => {
+                let _ = self.engine.load_url("about:blank");
+                self.heard = true;
+                self.cache = [None, None];
+                self.tell_discord();
+                self.settings.last = None;
+                self.touch();
+                self.set_status(json!({ "t": "status", "s": "loading" }));
+                let now = Instant::now();
+                self.later = vec![(now + Duration::from_millis(500), Later::ClearData), (now + Duration::from_millis(2500), Later::LoadSite)];
+            }
+            Ui::Reload => {
+                self.set_status(json!({ "t": "status", "s": "loading" }));
+                self.load_site();
+            }
+            Ui::Quit => {
+                self.touch();
+                return true;
+            }
+            Ui::SetView { v } => self.settings.view = v,
+            Ui::SetLang { v } => {
+                self.settings.lang = v;
+                self.engine_win.set_title(sign_in_title(v));
+                // Les pages se rechargent dans la nouvelle langue, puis redemandent l'état (Ready).
+                let _ = self.bar.load_url(&ui_url("bar.html", v));
+                let _ = self.panel.load_url(&ui_url("panel.html", v));
+            }
+            Ui::SetTheme { v } => self.settings.theme = v,
+            Ui::SetMediaKeys { on } => self.settings.media_keys = on,
+            Ui::SetLogo { night } => self.settings.night_logo = night,
+            Ui::SetSolo { on } => self.settings.solo = on,
+            Ui::SetLook { v } => self.settings.look = v.clean(),
+            Ui::DiscordTold => {
+                self.settings.discord_told = true;
+                self.touch();
+                self.refresh_config();
+                self.tell_discord();
+            }
+            Ui::SetDiscord { on, id } => {
+                self.settings.discord_told = true;
+                self.settings.discord_id = id.chars().filter(char::is_ascii_digit).take(24).collect();
+                self.settings.discord = on;
+                self.discord_says = "";
+                self.tell_discord();
+            }
+            Ui::OpenLink { n } => {
+                if let Some((_, url)) = LINKS.get(n) {
+                    win::open_url(url);
+                }
+            }
+            Ui::CopyLog => {
+                let head = format!("CoverDock {} · view {:?}", env!("CARGO_PKG_VERSION"), self.settings.view);
+                self.tell_panel(&json!({ "t": "log", "text": format!("{head}\n{}", self.log.join("\n")) }));
+            }
+            Ui::SetAutostart { on } => {
+                if !win::set_autostart(on) {
+                    self.tell_panel(&json!({ "t": "error", "msg": "Windows blocked this setting." }));
+                    self.look = Value::Null;
+                }
+            }
+        }
+        if body.contains("\"set") {
+            self.touch();
+            self.refresh_config();
+        }
+        false
+    }
+
+    fn from_engine(&mut self, body: &str) {
+        match from_engine(body) {
+            Some(FromEngine::Hello) => self.heard = true,
+            Some(FromEngine::Status(s)) => {
+                if s["s"] == "ready" {
+                    self.engine_win.set_visible(false);
+                    self.tell_engine(&json!({ "t": "volume", "v": self.settings.volume }));
+                }
+                self.set_status(s);
+            }
+            Some(FromEngine::Log(m)) => {
+                if self.log.len() >= 200 {
+                    self.log.remove(0);
+                }
+                self.log.push(m);
+            }
+            Some(FromEngine::Last(p)) => {
+                self.settings.last = Some(p);
+                self.touch();
+            }
+            Some(FromEngine::Show(m)) => {
+                self.show(&m);
+                match m["t"].as_str() {
+                    Some("state") => {
+                        self.cache[0] = Some(m);
+                        self.tell_discord();
+                    }
+                    Some("playlists") => self.cache[1] = Some(m),
+                    _ => {}
+                }
+            }
+            None => {}
+        }
+    }
+
+    fn tell_discord(&self) {
+        let s = &self.settings;
+        let id = if s.discord_id.is_empty() { DISCORD_ID } else { &s.discord_id };
+        let song = self.cache[0].as_ref().and_then(Song::from_state);
+        let _ = self.discord.send(if s.discord && s.discord_told { Want { id: id.into(), song } } else { Want::default() });
+    }
+    fn place_bar(&self) -> Option<Rect> {
+        let tb = win::taskbar()?;
+        let (full, mini) = (px(self.settings.look.bar_width(), tb.scale), px(MINI, tb.scale));
+        // Rien à écouter ou à signaler : juste la pochette.
+        let idle = self.status["s"] == "ready" && !self.cache[0].as_ref().is_some_and(|s| s["active"] == true);
+        let widths: &[i32] = if self.settings.solo || idle { &[mini] } else { &[full, mini] };
+        let r = self.held.unwrap_or_else(|| {
+            let right = self.settings.offset.map_or(tb.rect.x, |o| tb.tray_left - px(o, tb.scale));
+            place(tb.rect, tb.tray_left, right, widths, &self.busy.lock().unwrap(), px(BAR_GAP, tb.scale))
+        });
+        let h = Self::h(&self.bar_win);
+        if tb.shown(&[h, Self::h(&self.panel_win), Self::h(&self.engine_win)]) {
+            win::place_bar(h, tb.hwnd, r);
+        } else {
+            win::hide(h);
+        }
+        Some(r)
+    }
+    fn open_panel(&mut self, settings: bool) {
+        let (Some(tb), Some(bar)) = (win::taskbar(), self.place_bar()) else { return };
+        let (w, h, gap) = PANEL;
+        win::place_panel(Self::h(&self.panel_win), panel_rect(bar, tb.work, px(w, tb.scale), px(h, tb.scale), px(gap, tb.scale)));
+        self.refresh_config();
+        self.tell_panel(&json!({ "t": "open", "settings": settings }));
+        let _ = self.panel.set_visible(true);
+        self.panel_win.set_visible(true);
+        self.panel_win.set_focus();
+        let _ = self.panel.focus();
+        if !self.open {
+            self.had_focus = false;
+        }
+        self.open = true;
+    }
+    fn close_panel(&mut self) {
+        if self.open {
+            self.open = false;
+            self.closed_at = Some(Instant::now());
+            self.tell_panel(&json!({ "t": "hidden" }));
+            self.panel_win.set_visible(false);
+            let _ = self.panel.set_visible(false);
+        }
+    }
+
+    fn tick(&mut self) {
+        self.place_bar();
+        if self.single.asked() {
+            self.open_panel(false);
+        }
+        if self.open {
+            // Un clic ailleurs ferme le panneau ; un clic sur la barre a sa propre action.
+            let front = win::foreground();
+            if front == Self::h(&self.panel_win) {
+                self.had_focus = true;
+            } else if self.had_focus && front != Self::h(&self.bar_win) {
+                self.close_panel();
+            }
+        }
+        self.refresh_config();
+        if self.dirty.is_some_and(|t| t.elapsed() > Duration::from_secs(1)) && self.grab.is_none() {
+            self.save();
+        }
+        let now = Instant::now();
+        while let Some(i) = self.later.iter().position(|(t, _)| *t <= now) {
+            match self.later.remove(i).1 {
+                Later::ClearData => drop(self.engine.clear_all_browsing_data()),
+                Later::LoadSite => self.load_site(),
+            }
+        }
+        if !self.heard && self.asked_at.elapsed() > PATIENCE {
+            self.set_status(json!({ "t": "status", "s": "offline" }));
+            self.load_site();
+        }
+    }
+}
+
+fn px(v: f64, scale: f64) -> i32 {
+    (v * scale).round() as i32
+}
