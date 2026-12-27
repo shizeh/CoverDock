@@ -3,17 +3,24 @@ use crate::{
     discord::{self, Song, Want},
     geom::{panel_rect, place, Rect},
     icons,
+    keys::{Key, Keys, Said},
     lang::Lang,
     route::{from_engine, from_ui, Action, FromEngine, Ui},
     settings::{Settings, Theme},
     tray::{self, Tray},
-    win,
+    update,
+    win::{self, Seen},
 };
 use serde_json::{json, Value};
 use std::{
     borrow::Cow,
+    cell::Cell,
     path::PathBuf,
-    sync::mpsc::{channel, Sender},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::{channel, Sender},
+        Arc,
+    },
     time::{Duration, Instant},
 };
 use tao::{
@@ -33,6 +40,8 @@ const SITE: &str = "https://music.apple.com/";
 const UI_HOST: &str = "coverdock.localhost";
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https:";
 const TICK: Duration = Duration::from_millis(150);
+/// Thème de Windows et démarrage auto : relus de temps en temps, ils changent rarement.
+const RECHECK: Duration = Duration::from_secs(2);
 /// Sans nouvelles du site après ça : hors ligne, et on recharge.
 const PATIENCE: Duration = Duration::from_secs(20);
 /// Largeur du lecteur quand il ne reste que la pochette.
@@ -50,6 +59,9 @@ enum Msg {
     Engine(String),
     Discord(&'static str),
     Tray(Tray),
+    Key(Said),
+    /// Version plus récente disponible.
+    Newer(String),
 }
 enum Later {
     ClearData,
@@ -78,6 +90,13 @@ struct App {
     /// Position imposée par la souris pendant un glisser.
     held: Option<Rect>,
     busy: icons::Busy,
+    /// Posé par-dessus une app en plein écran, avec son propre fond.
+    floating: Cell<bool>,
+    keys: Keys,
+    /// Touches prises par un autre logiciel.
+    keys_taken: String,
+    check_updates: Arc<AtomicBool>,
+    newer: String,
     log: Vec<String>,
     discord: Sender<Want>,
     /// « on », « closed », « refused » ou « ».
@@ -86,6 +105,8 @@ struct App {
     asked_at: Instant,
     later: Vec<(Instant, Later)>,
     single: win::Single,
+    ticked: Option<Instant>,
+    checked: Instant,
 }
 
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
@@ -139,6 +160,23 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let (discord, wants) = channel();
     let proxy = events.create_proxy();
     std::thread::spawn(move || discord::run(&wants, win::discord_pipe, |s| drop(proxy.send_event(Msg::Discord(s)))));
+    let proxy = events.create_proxy();
+    let keys = Keys::start(move |s| drop(proxy.send_event(Msg::Key(s))));
+    keys.set(settings.shortcuts);
+    let check_updates = Arc::new(AtomicBool::new(settings.updates));
+    let (proxy, allowed) = (events.create_proxy(), check_updates.clone());
+    std::thread::spawn(move || {
+        // Pas au lancement : la musique d'abord. Puis une fois par jour.
+        std::thread::sleep(Duration::from_secs(45));
+        loop {
+            if allowed.load(Ordering::Relaxed) {
+                if let Some(v) = win::https_get(update::HOST, update::PATH).and_then(|a| update::newer(&a, env!("CARGO_PKG_VERSION"))) {
+                    let _ = proxy.send_event(Msg::Newer(v));
+                }
+            }
+            std::thread::sleep(Duration::from_secs(24 * 3600));
+        }
+    });
     let mut app = App {
         discord, discord_says: "",
         engine_win, engine, bar_win, bar, panel_win, panel,
@@ -146,12 +184,15 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         settings, path, dirty: None, look: Value::Null,
         status: json!({ "t": "status", "s": "loading" }),
         cache: [None, None],
-        open: false, had_focus: false, closed_at: None, grab: None, held: None, busy: icons::watch(), log: vec![],
+        open: false, had_focus: false, closed_at: None, grab: None, held: None, busy: icons::watch(), floating: Cell::new(false), keys, keys_taken: String::new(), check_updates, newer: String::new(), log: vec![],
         heard: false, asked_at: Instant::now(), later: vec![], single,
+        ticked: None, checked: Instant::now(),
     };
     let proxy = events.create_proxy();
     // Sans icône (rare), l'app marche quand même : la barre et ses réglages suffisent.
     let send = move |t| drop(proxy.send_event(Msg::Tray(t)));
+    // Fermé, le panneau ne dessine rien.
+    let _ = app.panel.set_visible(false);
     let mut tray = tray::show(app.settings.night_logo, lang, send.clone()).ok();
     let mut night = app.settings.night_logo;
     app.tick();
@@ -171,7 +212,19 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 Tray::Open if app.open => app.close_panel(),
                 Tray::Open => app.open_panel(false),
             },
-            Event::UserEvent(Msg::Discord(s)) => app.discord_says = s,
+            Event::UserEvent(Msg::Key(Said::Taken(t))) => {
+                app.keys_taken = t;
+                app.refresh_config();
+            }
+            Event::UserEvent(Msg::Key(Said::Pressed(k))) => app.key(k),
+            Event::UserEvent(Msg::Newer(v)) => {
+                app.newer = v;
+                app.refresh_config();
+            }
+            Event::UserEvent(Msg::Discord(s)) => {
+                app.discord_says = s;
+                app.refresh_config();
+            }
             Event::WindowEvent { event: WindowEvent::CloseRequested, window_id, .. } => {
                 if window_id == app.engine_win.id() {
                     app.engine_win.set_visible(false);
@@ -268,6 +321,9 @@ impl App {
         let _ = self.bar.evaluate_script(&js);
         let _ = self.panel.evaluate_script(&js);
     }
+    fn tell_bar(&self, m: &Value) {
+        let _ = self.bar.evaluate_script(&format!("window.__on&&__on({m})"));
+    }
     fn tell_panel(&self, m: &Value) {
         let _ = self.panel.evaluate_script(&format!("window.__on&&__on({m})"));
     }
@@ -302,7 +358,7 @@ impl App {
             Theme::System => !win::light(false),
         };
         json!({ "t": "config", "view": s.view, "theme": s.theme, "lang": s.lang, "dark": dark, "taskbarLight": win::light(true),
-            "mediaKeys": s.media_keys, "solo": s.solo, "nightLogo": s.night_logo, "version": env!("CARGO_PKG_VERSION"), "author": AUTHOR, "links": LINKS.iter().map(|l| l.0).collect::<Vec<_>>(), "look": s.look,
+            "mediaKeys": s.media_keys, "solo": s.solo, "float": s.float, "floating": self.floating.get(), "shortcuts": s.shortcuts, "keysTaken": self.keys_taken, "updates": s.updates, "newer": if s.updates { self.newer.as_str() } else { "" }, "nightLogo": s.night_logo, "version": env!("CARGO_PKG_VERSION"), "author": AUTHOR, "links": LINKS.iter().map(|l| l.0).collect::<Vec<_>>(), "look": s.look,
             "discord": s.discord, "discordTold": s.discord_told, "discordId": s.discord_id, "discordAsk": DISCORD_ID.is_empty(), "discordSays": if s.discord { self.discord_says } else { "" }, "keysLater": s.media_keys != self.keys_at_start, "autostart": win::autostart() })
     }
     fn refresh_config(&mut self) {
@@ -398,6 +454,16 @@ impl App {
             Ui::SetMediaKeys { on } => self.settings.media_keys = on,
             Ui::SetLogo { night } => self.settings.night_logo = night,
             Ui::SetSolo { on } => self.settings.solo = on,
+            Ui::SetFloat { on } => self.settings.float = on,
+            Ui::SetShortcuts { on } => {
+                self.settings.shortcuts = on;
+                self.keys.set(on);
+            }
+            Ui::SetUpdates { on } => {
+                self.settings.updates = on;
+                self.check_updates.store(on, Ordering::Relaxed);
+            }
+            Ui::GetUpdate => win::open_url(update::PAGE),
             Ui::SetLook { v } => self.settings.look = v.clean(),
             Ui::DiscordTold => {
                 self.settings.discord_told = true;
@@ -435,6 +501,21 @@ impl App {
         false
     }
 
+    fn key(&mut self, k: Key) {
+        match k {
+            Key::Panel if self.open => self.close_panel(),
+            Key::Panel => self.open_panel(false),
+            Key::Next => self.tell_engine(&json!({ "t": "next" })),
+            Key::Prev => self.tell_engine(&json!({ "t": "prev" })),
+            Key::Toggle => self.tell_engine(&json!({ "t": "toggle" })),
+            Key::Favorite => {
+                if let Some((id, fav)) = self.cache[0].as_ref().and_then(|s| Some((s["id"].as_str()?, s["fav"].as_bool()?))) {
+                    self.tell_engine(&json!({ "t": "favorite", "id": id, "on": !fav }));
+                }
+            }
+        }
+    }
+
     fn from_engine(&mut self, body: &str) {
         match from_engine(body) {
             Some(FromEngine::Hello) => self.heard = true,
@@ -456,7 +537,12 @@ impl App {
                 self.touch();
             }
             Some(FromEngine::Show(m)) => {
-                self.show(&m);
+                // Fermé, le panneau n'a pas besoin de suivre : il reçoit le dernier état en s'ouvrant.
+                if self.open || m["t"] != "state" {
+                    self.show(&m);
+                } else {
+                    self.tell_bar(&m);
+                }
                 match m["t"].as_str() {
                     Some("state") => {
                         self.cache[0] = Some(m);
@@ -477,18 +563,25 @@ impl App {
         let _ = self.discord.send(if s.discord && s.discord_told { Want { id: id.into(), song } } else { Want::default() });
     }
     fn place_bar(&self) -> Option<Rect> {
-        let tb = win::taskbar()?;
+        let mut tb = win::taskbar()?;
         let (full, mini) = (px(self.settings.look.bar_width(), tb.scale), px(MINI, tb.scale));
         // Rien à écouter ou à signaler : juste la pochette.
         let idle = self.status["s"] == "ready" && !self.cache[0].as_ref().is_some_and(|s| s["active"] == true);
         let widths: &[i32] = if self.settings.solo || idle { &[mini] } else { &[full, mini] };
+        let h = Self::h(&self.bar_win);
+        let seen = tb.seen(&[h, Self::h(&self.panel_win), Self::h(&self.engine_win)]);
+        let covered = matches!(seen, Seen::Away | Seen::Behind(_)) || seen == Seen::Ours && self.floating.get();
+        self.floating.set(covered && self.settings.float);
+        if self.floating.get() && tb.rect.y > tb.screen.y {
+            // Barre masquée automatiquement : on se pose là où elle apparaîtrait.
+            tb.rect.y = tb.rect.y.min(tb.screen.bottom() - tb.rect.h);
+        }
         let r = self.held.unwrap_or_else(|| {
             let right = self.settings.offset.map_or(tb.rect.x, |o| tb.tray_left - px(o, tb.scale));
             place(tb.rect, tb.tray_left, right, widths, &self.busy.lock().unwrap(), px(BAR_GAP, tb.scale))
         });
-        let h = Self::h(&self.bar_win);
-        if tb.shown(&[h, Self::h(&self.panel_win), Self::h(&self.engine_win)]) {
-            win::place_bar(h, tb.hwnd, r);
+        if !covered || self.floating.get() {
+            win::place_bar(h, if let Seen::Behind(game) = seen { game } else { tb.hwnd }, r);
         } else {
             win::hide(h);
         }
@@ -499,6 +592,9 @@ impl App {
         let (w, h, gap) = PANEL;
         win::place_panel(Self::h(&self.panel_win), panel_rect(bar, tb.work, px(w, tb.scale), px(h, tb.scale), px(gap, tb.scale)));
         self.refresh_config();
+        if let Some(m) = &self.cache[0] {
+            self.tell_panel(m);
+        }
         self.tell_panel(&json!({ "t": "open", "settings": settings }));
         let _ = self.panel.set_visible(true);
         self.panel_win.set_visible(true);
@@ -520,7 +616,16 @@ impl App {
     }
 
     fn tick(&mut self) {
+        // Appelé à chaque message : inutile de tout revérifier plus souvent que ça.
+        if self.ticked.is_some_and(|t| t.elapsed() < TICK * 2 / 3) {
+            return;
+        }
+        self.ticked = Some(Instant::now());
+        let floated = self.floating.get();
         self.place_bar();
+        if floated != self.floating.get() {
+            self.refresh_config();
+        }
         if self.single.asked() {
             self.open_panel(false);
         }
@@ -533,7 +638,10 @@ impl App {
                 self.close_panel();
             }
         }
-        self.refresh_config();
+        if self.checked.elapsed() > RECHECK {
+            self.checked = Instant::now();
+            self.refresh_config();
+        }
         if self.dirty.is_some_and(|t| t.elapsed() > Duration::from_secs(1)) && self.grab.is_none() {
             self.save();
         }

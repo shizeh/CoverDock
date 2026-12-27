@@ -111,6 +111,12 @@ pub struct Settings {
     pub media_keys: bool,
     /// Seulement la pochette dans la barre.
     pub solo: bool,
+    /// Reste visible par-dessus les jeux et les vidéos en plein écran.
+    pub float: bool,
+    /// Raccourcis Ctrl+Alt : coupés au départ, d'autres logiciels peuvent s'en servir.
+    pub shortcuts: bool,
+    /// Prévenir quand une nouvelle version existe.
+    pub updates: bool,
     pub volume: f64,
     /// Espace entre le lecteur et l'horloge, en pixels à 100 %. Jamais déplacé : à gauche.
     pub offset: Option<f64>,
@@ -129,7 +135,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { lang: Lang::En, view: View::A, theme: Theme::System, media_keys: true, solo: false, volume: 0.6, offset: None, last: None, look: Look::default(), night_logo: true, discord: true, discord_told: false, discord_id: String::new() }
+        Self { lang: Lang::En, view: View::A, theme: Theme::System, media_keys: true, solo: false, float: false, shortcuts: false, updates: true, volume: 0.6, offset: None, last: None, look: Look::default(), night_logo: true, discord: true, discord_told: false, discord_id: String::new() }
     }
 }
 

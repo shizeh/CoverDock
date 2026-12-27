@@ -5,14 +5,17 @@ ROOT = pathlib.Path(__file__).parent.parent; OUT = pathlib.Path(sys.argv[1] if l
 CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https:"
 def svg(c1, c2, n): return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><rect width="9" height="9" fill="{c1}"/><circle cx="{3+n%4}" cy="{3+n%3}" r="2.400" fill="{c2}"/><path d="M0 {5+n%3}L9 {7-n%3}V9H0z" fill="{c2}" opacity=".6"/></svg>'
 COL = [('#b8325e','#f0a06b'),('#1f2a63','#c9c4f2'),('#0d6b52','#e7d9a0'),('#7a2e12','#f3c05a'),('#2a5a8c','#bfe3ec'),('#4b2a6b','#e58fb4')]
+FAILS = {}
 def serve(r):
     u = r.request.url
+    if 'flaky' in u:
+        FAILS[u] = FAILS.get(u, 0) + 1; return r.abort() if FAILS[u] < 3 else r.fulfill(body=svg(*COL[0], 0), content_type='image/svg+xml')
     if 'img.test' in u:
         n = int(u.rsplit('/', 1)[1]); return r.fulfill(body=svg(*COL[n % 6], n), content_type='image/svg+xml') if n < 90 else r.abort()
     f = ROOT/'ui'/u.split('?')[0].rsplit('/', 1)[1]
     r.fulfill(body=f.read_bytes(), content_type={'html': 'text/html', 'js': 'text/javascript', 'css': 'text/css', 'svg': 'image/svg+xml'}[f.suffix[1:]], headers={'Content-Security-Policy': CSP})
 IMG = 'https://img.test/'
-STATE = dict(t='state', active=True, playing=True, name='Dernier métro', artist='Léa Morel', id='i.1', img=IMG+'0', thumb=IMG+'0', pos=74, dur=192, link='https://music.apple.com/fr/song/77', loading=False, shuffle=True, repeat=0, volume=.6, context=dict(id='p.1', name='Nuit blanche'))
+STATE = dict(t='state', fav=True, active=True, playing=True, name='Dernier métro', artist='Léa Morel', id='i.1', img=IMG+'0', thumb=IMG+'0', pos=74, dur=192, link='https://music.apple.com/fr/song/77', loading=False, shuffle=True, repeat=0, volume=.6, context=dict(id='p.1', name='Nuit blanche'))
 LISTS = [dict(id=f'p.{i}', name=n, img=IMG+str(i)) for i, n in enumerate(['Été à la mer', 'Nuit blanche', 'Sur la route', 'Café du matin', 'Concentration', '<img src=x onerror=alert(1)>'])] + [dict(id='p.9', name='Sans pochette', img='')]
 SONGS = [dict(id=f'i.{i}', name=n, artist=a, ms=180000+i*7000, img=IMG+str(i), ok=i != 4) for i, (n, a) in enumerate([('Quai numéro 9','Les Lampadaires'),('Dernier métro','Léa Morel'),('Bleu pétrole','Anton Vire'),('Ralentir','Léa Morel'),('Titre retiré','Inconnu'),('Un très long titre qui ne tient pas du tout sur la ligne','Orchestre du dimanche soir')])]
 CFG = dict(t='config', view='A', theme='system', lang='en', dark=True, taskbarLight=False, mediaKeys=True, solo=False, nightLogo=False, version='0.3.0', author='Baptiste Shizeh', links=['Website', 'GitHub'], look=dict(panel=None, accent='#e8203f', back='none', color='#26262b', opacity=80, text=None, radius=6, width=170, title=True, artist=True, progress=False, round=False, controls='hover'), discord=False, discordId='', discordAsk=True, discordTold=True, discordSays='', autostart=False, keysLater=False)
@@ -62,6 +65,28 @@ def main():
         pg.fill('#dcId', '12ab3456789012345678'); pg.locator('#dc').evaluate('e=>e.click()'); assert sent(pg) == dict(t='setDiscord', on=True, id='123456789012345678')
         on(pg, {**CFG, 'discord': True, 'discordId': '123456789012345678', 'discordSays': 'closed'}); assert 'pas ouvert' in pg.inner_text('#dcSays'); on(pg, CFG)
         pg.locator('#links button >> nth=1').scroll_into_view_if_needed(); shot(pg, 'credits'); pg.click('#links button >> nth=1'); assert sent(pg) == dict(t='openLink', n=1)
+        on(pg, {**STATE, 'fav': False}); pg.locator('#fav').evaluate('e=>e.click()'); assert sent(pg) == dict(t='favorite', id='i.1', on=True)
+        on(pg, {**STATE, 'fav': True}); assert pg.locator('#fav').get_attribute('aria-pressed') == 'true'; on(pg, {**STATE, 'fav': None}); assert pg.locator('#fav').get_attribute('hidden') is not None
+        # clic droit, file d'attente, raccourcis, mise à jour
+        on(pg, dict(t='playlists', items=[{**p, 'edit': i < 3} for i, p in enumerate(LISTS)])); on(pg, dict(t='open', settings=False)); pg.click('#next'); assert sent(pg) == dict(t='queue')
+        on(pg, dict(t='queue', items=[{**x, 'ok': True, 'n': 7 + i, 'link': 'https://music.apple.com/fr/song/1'} for i, x in enumerate(SONGS)])); assert pg.locator('#ahead .song').count() == 6; shot(pg, 'file')
+        pg.click('#ahead .song >> nth=1', button='right'); assert pg.locator('#menu button').count() == 2; pg.keyboard.press('Escape'); assert pg.locator('#menu').is_hidden() and pg.locator('#queue').is_visible()
+        pg.click('#ahead .song >> nth=2', button='right'); assert pg.locator('#menu button').count() == 3; shot(pg, 'menu'); pg.click('#menu button >> nth=0'); assert sent(pg) == dict(t='playNext', id='i.2')
+        pg.hover('#ahead .song >> nth=3'); shot(pg, 'points'); pg.evaluate('sent.length=0'); pg.click('#ahead .song >> nth=3 >> .dots'); assert pg.locator('#menu button').count() == 3 and pg.evaluate('sent.length') == 0; pg.keyboard.press('Escape')
+        pg.locator('#ahead .song >> nth=0').dispatch_event('auxclick', dict(button=2)); assert pg.locator('#menu button').count() == 3; pg.keyboard.press('Escape')
+        pg.click('#ahead .song >> nth=5', button='right'); pg.click('#menu button >> nth=1'); assert pg.locator('#menu button').count() == 3; shot(pg, 'menu2'); pg.click('#menu button >> nth=1'); assert sent(pg) == dict(t='addTo', id='i.5', to='p.1', name='Nuit blanche'); assert pg.locator('#menu').is_hidden()
+        on(pg, dict(t='done', msg='Added to {name}.', name='Nuit blanche')); assert 'Nuit blanche' in pg.locator('#toast').text_content()
+        pg.click('#ahead .song >> nth=2'); assert sent(pg) == dict(t='jump', n=9, id='i.2'); on(pg, {**STATE, 'id': 'i.2'}); assert sent(pg) == dict(t='queue'); on(pg, STATE)
+        on(pg, {**CFG, 'shortcuts': True, 'keysTaken': '← →', 'updates': True, 'newer': '1.2'}); on(pg, dict(t='open', settings=True)); assert pg.locator('#newer').is_visible() and '1.2' in pg.locator('#newer').text_content(); shot(pg, 'maj'); pg.click('#getNew'); assert sent(pg) == dict(t='getUpdate')
+        pg.locator('#hotList').scroll_into_view_if_needed(); assert '← →' in pg.locator('#keysTaken').text_content(); shot(pg, 'touches'); on(pg, CFG); assert pg.locator('#newer').is_hidden(); on(pg, dict(t='playlists', items=LISTS))
+        on(pg, dict(t='open', settings=False)); on(pg, dict(t='playlists', items=[{**p, 'edit': True} for p in LISTS])); pg.click('#more'); shot(pg, 'plus'); assert pg.locator('#menu button').count() == 2; pg.keyboard.press('Escape'); on(pg, dict(t='open', settings=True))
+        # une grande image qui échoue deux fois : la petite reste, puis la grande arrive
+        big = lambda: pg.evaluate("[...document.querySelectorAll('#big img')].filter(i=>i.complete&&i.naturalWidth).map(i=>i.src)")
+        on(pg, {**STATE, 'img': IMG+'flaky/1'}); pg.wait_for_timeout(300); assert big() == [IMG+'0'], big()
+        pg.wait_for_timeout(3600); assert big() == [IMG+'flaky/1'], big(); assert pg.locator('#big svg').count() == 0
+        on(pg, {**STATE, 'img': IMG+'flaky/2', 'thumb': ''}); pg.wait_for_timeout(300); assert pg.locator('#big svg').count() == 1
+        pg.wait_for_timeout(3600); assert big() == [IMG+'flaky/2'] and pg.locator('#big svg').count() == 0; on(pg, STATE)
+        pg.locator('#float').evaluate('e=>e.click()'); assert sent(pg) == dict(t='setFloat', on=True)
         pg.locator('[name=logo][value=night]').evaluate('e=>e.click()'); assert sent(pg) == dict(t='setLogo', night=True); on(pg, {**CFG, 'nightLogo': True}); pg.locator('.logos').scroll_into_view_if_needed(); shot(pg, 'logo'); on(pg, CFG)
         on(pg, {**CFG, 'discordAsk': False}); assert not pg.locator('#dcId').is_visible(); pg.locator('#dc').evaluate('e=>e.click()'); assert sent(pg)['on'] is True; on(pg, CFG)
         pg.click('#toLook'); shot(pg, 'perso'); pg.click('#tiles button >> nth=2'); v = sent(pg); assert v['t'] == 'setLook' and v['v']['panel'] == '#1f1d47'; shot(pg, 'perso-nuit')

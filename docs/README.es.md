@@ -60,12 +60,17 @@
 | Copiar el enlace | Pasa el ratón por la portada, o **Ctrl+C** en el panel |
 | Abrir los ajustes | Clic derecho encima |
 | Salir | Clic derecho en el icono junto al reloj y **Salir de CoverDock** |
+| Ver lo que sigue | El botón **A continuación**, bajo el reproductor |
+| Reproducir después, añadir a una playlist, copiar el enlace | Clic derecho en una canción |
+| Añadir a favoritos | La estrella junto al título |
+| Usar atajos en cualquier app o juego | Ajustes, **Atajos en todas partes** |
+| Verlo mientras juegas | Ajustes, **Visible en pantalla completa** (juego en ventana sin bordes) |
 | Quitar el estado de Discord | Ajustes, **Mostrar la canción actual** |
 
 ## Conviene saber
 
 - **No es oficial.** CoverDock usa music.apple.com en una ventana oculta, y la letra viene del mismo sitio. Apple no ofrece ni apoya este uso: un cambio por su parte puede romperlo.
-- **Privacidad.** CoverDock nunca lee tu contraseña ni te rastrea. Tu sesión y tus ajustes se quedan en tu PC, en `%LOCALAPPDATA%\CoverDock`. Se comunica con Apple, y con la app de Discord de tu PC si está abierta.
+- **Privacidad.** CoverDock nunca lee tu contraseña ni te rastrea. Tu sesión y tus ajustes se quedan en tu PC, en `%LOCALAPPDATA%\CoverDock`. Se comunica con Apple, con la app de Discord de tu PC si está abierta, y con GitHub una vez al día para saber si hay una versión nueva (se puede desactivar).
 - **El estado de Discord** está activado por defecto. Quien ve tu estado ve tu canción. CoverDock te avisa la primera vez, antes de compartir nada.
 - **¿Algo falla?** Ajustes, **Copiar diagnóstico**, y pégalo en una [issue](../../../issues). Contiene horas y códigos de error, no tus canciones ni tu cuenta.
 

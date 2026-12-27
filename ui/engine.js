@@ -24,7 +24,7 @@
   }
   const song = it => {
     const a = it.attributes || {};
-    return { id: it.id, name: a.name || '', artist: a.artistName || '', ms: a.durationInMillis || 0, img: art(a.artwork, 96), ok: !!a.playParams };
+    return { id: it.id, name: a.name || '', artist: a.artistName || '', ms: a.durationInMillis || 0, link: link(it), img: art(a.artwork, 96), ok: !!a.playParams };
   };
 
   // La position d'Apple est arrondie ; celle de l'élément audio est précise, il la faut pour les paroles.
@@ -51,7 +51,45 @@
     }
     return pages.get(id) || `https://music.apple.com/${land()}/search?term=${encodeURIComponent(name)}`;
   }
-  let last = '', lastAt = 0;
+  // Favoris : même commande que l'étoile du site d'Apple. Lu une fois par titre ; null tant qu'on ne sait pas.
+  const favs = new Map();
+  const kind = it => catalog(it) ? ['songs', catalog(it)] : /^i\.[\w-]+$/.test(it?.id || '') ? ['library-songs', it.id] : null;
+  async function loved([type, id]) {
+    try { return (await api(`/v1/me/ratings/${type}`, { ids: id })).data?.[0]?.attributes?.value === 1; }
+    catch (e) { if (e.status === 404) return false; throw e; }
+  }
+  function favorite(it) {
+    const k = kind(it);
+    if (!k || !mk.isAuthorized) return null;
+    if (!favs.has(k[1]) && !pending) { // jamais pendant un lancement : le son d'abord
+      if (favs.size > 300) favs.clear();
+      favs.set(k[1], null);
+      loved(k).then(v => { if (favs.get(k[1]) === null) { favs.set(k[1], v); state(); } }).catch(() => {});
+    }
+    return favs.get(k[1]) ?? null;
+  }
+  // Écrit chez Apple. Sa réponse est vide, ce que son lecteur peut mal prendre : `check` relit alors pour savoir.
+  async function write(path, query, options, check) {
+    try {
+      const r = await mk.api.music(path, query, options), s = r?.status ?? r?.response?.status;
+      if (s >= 200 && s < 300) return true;
+      log(`write refused (${s})`); return false;
+    } catch (e) {
+      await sleep(1000);
+      if (await check().catch(() => false)) return true;
+      log('write failed: ' + (e?.status || e?.name || '?')); return false;
+    }
+  }
+  async function setFavorite(id, on) {
+    const it = mk.nowPlayingItem, k = kind(it);
+    if (!k || it.id !== id) return;
+    const before = favs.get(k[1]) ?? false;
+    favs.set(k[1], on); state(); // tout de suite à l'écran, corrigé si Apple refuse
+    const ok = await write('/v1/me/favorites', { [`ids[${k[0]}]`]: k[1] }, { method: on ? 'POST' : 'DELETE' }, async () => await loved(k) === on);
+    if (ok) { for (const l of loaded.values()) if (l.done) l.at = 0; send({ t: 'favorited', on }); }
+    else { favs.set(k[1], before); fail('Couldn’t update your favorites.'); }
+  }
+  let last = '', lastAt = 0, lastPos = 0;
   function state() {
     if (!mk) return;
     if (pending && (mk.nowPlayingItem?.id === pending.id && mk.playbackState === 2 || Date.now() > pending.until)) pending = null;
@@ -60,12 +98,14 @@
     const m = { t: 'state', active: !!it, playing: !!it && (!!pending || [1, 2, 6, 8, 9].includes(ps)), loading: !!pending || !!it && [1, 8, 9].includes(ps),
       name: a.name || '', artist: a.artistName || '', id: it?.id || '', link: link(it), artistLink: artistLink(it), img: art(a.artwork, 600), thumb: art(a.artwork, 96),
       dur: Math.round(!pending && mk.currentPlaybackDuration || (a.durationInMillis || 0) / 1000),
-      shuffle: pending?.shuffle ?? mk.shuffleMode === 1, repeat: mk.repeatMode || 0, volume: mk.volume ?? volume, context };
+      shuffle: pending?.shuffle ?? mk.shuffleMode === 1, repeat: mk.repeatMode || 0, volume: mk.volume ?? volume, context, fav: favorite(it) };
     const s = JSON.stringify(m), now = Date.now();
-    // La position seule ne repart qu'une fois par seconde : le panneau avance tout seul entre deux.
-    if (s === last && now - lastAt < 950) return;
-    last = s; lastAt = now;
-    send({ ...m, pos: pending ? 0 : Math.round(position() * 100) / 100, at: now });
+    // La barre et le panneau avancent tout seuls : la position ne repart que si elle s'écarte
+    // de ce qu'ils affichent (saut, attente), ou toutes les dix secondes.
+    const pos = pending ? 0 : Math.round(position() * 100) / 100, moving = m.playing && !m.loading;
+    if (s === last && Math.abs(pos - lastPos - (moving ? (now - lastAt) / 1000 : 0)) < 0.12 && (!moving || now - lastAt < 10000)) return;
+    last = s; lastAt = now; lastPos = pos;
+    send({ ...m, pos, at: now });
   }
 
   // MusicKit ne lève pas d'erreur sur un refus : il faut regarder le statut.
@@ -102,7 +142,7 @@
     }
   }
   async function playlists() {
-    const out = [], row = p => ({ id: p.id, name: p.attributes?.name || '', img: art(p.attributes?.artwork, 300) });
+    const out = [], row = p => ({ id: p.id, name: p.attributes?.name || '', img: art(p.attributes?.artwork, 300), edit: p.attributes?.canEdit === true });
     try {
       await all('/v1/me/library/playlists', (_, page) => out.push(...page.map(row)));
       send({ t: 'playlists', items: out });
@@ -220,6 +260,39 @@
     await mk.playLater({ items: rest });
   }
 
+  // ---- File d'attente et clic droit ----
+  const AHEAD = 100;
+  function queue() {
+    const all = mk.queue?.items || [], at = mk.nowPlayingItemIndex ?? -1;
+    send({ t: 'queue', items: at < 0 ? [] : all.slice(at + 1, at + 1 + AHEAD).map((s, i) => ({ ...song(s), n: at + 1 + i, ok: true })) });
+  }
+  // La file a pu bouger depuis l'affichage : on se fie au titre, pas seulement à son rang.
+  async function jump(n, id) {
+    const all = mk.queue?.items || [], at = all[n]?.id === id ? n : all.findIndex((s, i) => i > mk.nowPlayingItemIndex && s.id === id);
+    if (at < 0) { queue(); return; }
+    want = true; await mk.changeToMediaAtIndex(at); queue();
+  }
+  const pick = id => {
+    for (const l of [results, ...[...loaded.values()].map(l => l.raw), mk.queue?.items || []]) { const s = l.find(s => s.id === id); if (s) return s; }
+    return mk.nowPlayingItem?.id === id ? mk.nowPlayingItem : null;
+  };
+  async function playNext(id) {
+    const s = pick(id);
+    if (!s || !playable(s)) { fail('This song is no longer available.'); return; }
+    if (!mk.nowPlayingItem) { await start([s], 0, null, false, s.attributes?.name); return; }
+    await mk.playNext({ items: [s] }); queue(); send({ t: 'done', msg: 'Plays next.' });
+  }
+  async function addTo(id, to, name) {
+    const s = pick(id), k = s && kind(s);
+    if (!k || !safe(to)) { fail('Couldn’t add to {name}.', name); return; }
+    const path = `/v1/me/library/playlists/${to}/tracks`;
+    const ok = await write(path, {}, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data: [{ id: k[1], type: k[0] }] }) },
+      async () => { let there = false; await all(path, (_, page) => { there ||= page.some(t => t.id === id || catalog(t) === k[1]); }); return there; });
+    if (!ok) { fail('Couldn’t add to {name}.', name); return; }
+    const l = loaded.get(to); if (l?.done) l.at = 0;
+    send({ t: 'done', msg: 'Added to {name}.', name });
+  }
+
   // Son bloqué alors qu'il devrait jouer : on le relance, de plus en plus fort, puis on abandonne.
   let seenAt = 0, seenTime = -1, tries = 0;
   async function guard() {
@@ -255,7 +328,7 @@
   async function cmd(m) {
     if (!mk) return;
     const it = mk.nowPlayingItem;
-    if (['toggle', 'next', 'prev', 'seek', 'play', 'playSong'].includes(m.t)) asking = Date.now();
+    if (['toggle', 'next', 'prev', 'seek', 'play', 'playSong', 'jump'].includes(m.t)) asking = Date.now();
     try {
       switch (m.t) {
         case 'toggle':
@@ -281,6 +354,11 @@
         }
         case 'albums': await albums(m.id); break;
         case 'lyrics': await lyrics(); break;
+        case 'queue': queue(); break;
+        case 'jump': if (Number.isInteger(m.n) && it) await jump(m.n, m.id); break;
+        case 'playNext': await playNext(m.id); break;
+        case 'addTo': await addTo(m.id, m.to, typeof m.name === 'string' ? m.name : ''); break;
+        case 'favorite': if (typeof m.on === 'boolean') await setFavorite(m.id, m.on); break;
         case 'again': last = ''; if (status) send({ t: 'status', s: status }); break;
       }
     } catch { fail('Apple Music couldn’t do that. Try again.'); }
@@ -300,7 +378,7 @@
       if (!mk) { setStatus(Date.now() - since > 30000 ? 'broken' : 'loading'); continue; }
       if (mk.isAuthorized) {
         if (!ready) { ready = true; setStatus('ready'); playlists(); }
-      } else if (ready || Date.now() - since > 5000) { if (ready) { loaded.clear(); results = []; pending = null; } ready = false; setStatus('signedOut'); }
+      } else if (ready || Date.now() - since > 5000) { if (ready) { loaded.clear(); favs.clear(); results = []; pending = null; } ready = false; setStatus('signedOut'); }
       else setStatus('loading');
       state(); if (ready) guard();
     }

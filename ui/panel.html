@@ -1,16 +1,16 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><title>CoverDock</title><link rel="stylesheet" href="panel.css">
-<body data-view="A" data-screen="now">
+<body class="off" data-view="A" data-screen="now">
 <div id="bg" aria-hidden="true"></div>
 <main>
 <section id="now">
   <header><button id="nowBack" class="i" aria-label="Back to playlists" data-icon="down"></button><button id="nowFind" class="i" aria-label="Search" data-icon="find"></button><span id="from"></span><button class="i set" aria-label="Settings" data-icon="gear"></button></header>
   <div id="cover"><div id="big" class="art" data-icon="note"></div><button id="share" aria-label="Copy song link" title="Copy link (Ctrl+C)" data-icon="link" hidden></button></div>
   <div id="lyrics" tabindex="0" aria-label="Lyrics"><div id="lines"></div></div>
-  <div class="ttl"><div><h1 id="name">Nothing playing</h1><p id="artist">Pick a playlist</p></div></div>
+  <div class="ttl" id="song"><div><h1 id="name">Nothing playing</h1><p id="artist">Pick a playlist</p></div><button id="fav" class="i" aria-pressed="false" data-icon="star" hidden></button><button id="more" class="i" aria-label="More" title="More" data-icon="dots" hidden></button></div>
   <input id="seek" type="range" min="0" max="1" value="0" aria-label="Position"><div class="time"><span id="pos">0:00</span><span id="rest">0:00</span></div>
   <div class="main"><button class="prev" aria-label="Previous" data-icon="prev"></button><button class="toggle" aria-label="Play" data-icon="play"></button><button class="next" aria-label="Next" data-icon="next"></button></div>
   <div class="vol"><span data-icon="low"></span><input id="vol" type="range" min="0" max="100" value="60" aria-label="Volume"><span data-icon="loud"></span></div>
-  <div class="modes"><button id="shuffle" class="i" aria-label="Shuffle" aria-pressed="false" data-icon="shuffle"></button><button id="repeat" class="i" aria-label="Repeat" aria-pressed="false" data-icon="repeat"></button><button id="words" class="i" aria-label="Lyrics" aria-pressed="false" data-icon="words"></button><button id="lib" class="i" aria-label="Playlists" data-icon="list"></button></div>
+  <div class="modes"><button id="shuffle" class="i" aria-label="Shuffle" aria-pressed="false" data-icon="shuffle"></button><button id="repeat" class="i" aria-label="Repeat" aria-pressed="false" data-icon="repeat"></button><button id="words" class="i" aria-label="Lyrics" aria-pressed="false" data-icon="words"></button><button id="next" class="i" aria-label="Up next" title="Up next" data-icon="queue"></button><button id="lib" class="i" aria-label="Playlists" data-icon="list"></button></div>
 </section>
 <section id="library">
   <header><button id="libBack" class="i" aria-label="Back to the current song" data-icon="back"></button><h2 id="libName">Playlists</h2><button class="i set" aria-label="Settings" data-icon="gear"></button></header>
@@ -22,9 +22,14 @@
   <div class="acts"><button id="plPlay"><span data-icon="play"></span>Play</button><button id="plShuffle"><span data-icon="shuffle"></span>Shuffle</button></div>
   <div class="scroll"><div id="discs" class="strip"></div><div id="tracks"></div><p id="plMsg" class="msg" aria-live="polite"></p></div>
 </section>
+<section id="queue">
+  <header><button id="quBack" class="i" aria-label="Back to the current song" data-icon="back"></button><h2>Up next</h2></header>
+  <div class="scroll"><div id="ahead"></div><p id="quMsg" class="msg" aria-live="polite"></p></div>
+</section>
 <section id="settings">
   <header><button id="setBack" class="i" aria-label="Back" data-icon="back"></button><h2>Settings</h2></header>
   <div class="scroll">
+    <div id="newer" hidden><b></b><button id="getNew" class="cta">Download</button></div>
     <h3 id="lv">View</h3>
     <div class="views" role="radiogroup" aria-labelledby="lv">
       <label><input type="radio" name="view" value="A"><span class="mini a"><i></i><b></b><u></u></span>Big cover</label>
@@ -39,8 +44,12 @@
     <div class="seg" role="radiogroup" aria-labelledby="lg"><label><input type="radio" name="lang" value="en"><span lang="en">English</span></label><label><input type="radio" name="lang" value="fr"><span lang="fr">Français</span></label><label><input type="radio" name="lang" value="es"><span lang="es">Español</span></label></div>
     <h3>Windows</h3>
     <label class="row"><span>Cover only on the taskbar</span><input id="solo" type="checkbox" role="switch"></label>
+    <label class="row"><span>Stay visible in fullscreen<small>Over games and videos</small></span><input id="float" type="checkbox" role="switch"></label>
     <label class="row"><span>Start with Windows</span><input id="auto" type="checkbox" role="switch"></label>
     <label class="row"><span>Keyboard media keys<small id="keysNote" hidden>Applies next time CoverDock starts</small></span><input id="keys" type="checkbox" role="switch"></label>
+    <label class="row"><span>Shortcuts everywhere<small id="keysTaken" hidden></small></span><input id="hot" type="checkbox" role="switch"></label>
+    <div id="hotList" class="keys" hidden><kbd>Ctrl Alt ↑</kbd><span>Open or close the panel</span><kbd>Ctrl Alt ↓</kbd><span>Favorite</span><kbd>Ctrl Alt →</kbd><span>Next</span><kbd>Ctrl Alt ←</kbd><span>Previous</span><kbd>Ctrl Alt P</kbd><span>Play or pause</span></div>
+    <label class="row"><span>Tell me about updates<small>Asks GitHub once a day</small></span><input id="upd" type="checkbox" role="switch"></label>
     <h3>Discord</h3>
     <label class="row"><span>Show the current song<small id="dcSays"></small></span><input id="dc" type="checkbox" role="switch"></label>
     <div id="dcAsk"><input id="dcId" class="field" inputmode="numeric" maxlength="24" placeholder="Application ID" aria-label="Discord Application ID" autocomplete="off"><p class="hint">Create one for free at discord.com/developers. The app’s name is what shows in your status.</p></div>
@@ -74,5 +83,6 @@
 <section id="gate"><button class="i set" aria-label="Settings" data-icon="gear"></button><img class="logo" src="logo-night.svg" alt=""><h2 id="gateTitle"></h2><p id="gateText"></p><button id="gateBtn" class="cta"></button></section>
 </main>
 <div id="note" role="status" hidden><p>Your music shows in your Discord status</p><div><button id="noteOff">Turn off</button><button id="noteOk" class="cta">OK</button></div></div>
+<div id="menu" role="menu" hidden></div>
 <div id="toast" role="status"></div>
 <script src="i18n.js"></script><script src="common.js"></script><script src="panel.js"></script></body></html>

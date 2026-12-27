@@ -60,12 +60,17 @@
 | Copier le lien du titre | Survole la pochette, ou **Ctrl+C** dans le panneau |
 | Ouvrir les réglages | Clic droit dessus |
 | Quitter | Clic droit sur l’icône près de l’horloge, puis **Quitter CoverDock** |
+| Voir la suite | Le bouton **À suivre**, sous le lecteur |
+| Lire ensuite, ajouter à une playlist, copier le lien | Clic droit sur un titre |
+| Ajouter aux favoris | L’étoile à côté du titre |
+| Des raccourcis dans toutes les apps et les jeux | Réglages, puis **Raccourcis partout** |
+| Le garder visible en jeu | Réglages, puis **Rester visible en plein écran** (jeu en plein écran fenêtré) |
 | Couper le statut Discord | Réglages, puis **Afficher le titre en cours** |
 
 ## Bon à savoir
 
 - **Ce n’est pas officiel.** CoverDock passe par music.apple.com dans une fenêtre cachée, et les paroles viennent du même site. Apple ne propose ni ne soutient cet usage : un changement de leur côté peut tout casser.
-- **Vie privée.** CoverDock ne lit jamais ton mot de passe et ne te suit pas. Ta connexion et tes réglages restent sur ton PC, dans `%LOCALAPPDATA%\CoverDock`. Il parle à Apple, et à l’app Discord de ton PC si elle est ouverte.
+- **Vie privée.** CoverDock ne lit jamais ton mot de passe et ne te suit pas. Ta connexion et tes réglages restent sur ton PC, dans `%LOCALAPPDATA%\CoverDock`. Il parle à Apple, à l’app Discord de ton PC si elle est ouverte, et à GitHub une fois par jour pour savoir si une nouvelle version existe (ça se coupe dans les réglages).
 - **Le statut Discord** est activé par défaut. Tous ceux qui voient ton statut voient ton son. CoverDock te prévient la première fois, avant de partager quoi que ce soit.
 - **Un souci ?** Réglages, **Copier le diagnostic**, puis colle-le dans une [issue](../../../issues). Il contient des heures et des codes d’erreur, pas tes titres ni ton compte.
 

@@ -11,6 +11,10 @@ const ICONS = {
   shuffle: `<path ${S} d="M3 7h3.500c5 0 5.500 10 10.500 10h3M3 17h3.500c1.700 0 2.900-1.100 3.900-2.600M13.600 9.600c1-1.500 2-2.600 3.400-2.600h3M18 4.500 20.500 7 18 9.500M18 14.500l2.500 2.500-2.500 2.500"/>`,
   repeat: `<path ${S} d="M4 11V9.500A2.500 2.500 0 0 1 6.500 7H19M16.500 4.500 19 7l-2.500 2.500M20 13v1.500a2.500 2.500 0 0 1-2.500 2.500H5M7.500 14.500 5 17l2.500 2.500"/>`,
   list: `<path ${S} d="M9 6.500h11M9 12h11M9 17.500h11"/><circle ${F} cx="4.700" cy="6.500" r="1.400"/><circle ${F} cx="4.700" cy="12" r="1.400"/><circle ${F} cx="4.700" cy="17.500" r="1.400"/>`,
+  queue: `<path ${F} d="M3.500 4.700c0-.6.7-1 1.200-.6l4 2.700c.5.3.5 1 0 1.300l-4 2.700c-.5.4-1.200 0-1.200-.6z"/><path ${S} d="M12.500 7.500H20M4.500 14H20M4.500 19H20"/>`,
+  next1: `<path ${S} d="M4 6h16M4 11h9M4 16h6M17 11v9M12.500 15.500h9"/>`,
+  dots: `<circle ${F} cx="5.500" cy="12" r="1.900"/><circle ${F} cx="12" cy="12" r="1.900"/><circle ${F} cx="18.500" cy="12" r="1.900"/>`,
+  plus: `<path ${S} d="M12 5v14M5 12h14"/>`,
   back: `<path ${S} d="M14.500 5.500 8 12l6.500 6.500"/>`,
   down: `<path ${S} d="M5.500 9.500 12 16l6.500-6.500"/>`,
   gear: `<path ${S} d="M4 7.500h8M17.500 7.500H20M4 16.500h2.500M12 16.500h8"/><circle ${S} cx="14.800" cy="7.500" r="2.500"/><circle ${S} cx="9.200" cy="16.500" r="2.500"/>`,
@@ -20,6 +24,8 @@ const ICONS = {
   wait: `<circle ${S} cx="12" cy="12" r="8" stroke-dasharray="34 17" class="spin"/>`,
   words: `<path ${S} d="M5 5h14a1.500 1.500 0 0 1 1.500 1.500v8.500a1.500 1.500 0 0 1-1.500 1.500h-7l-4 3.500V16.500H5A1.500 1.500 0 0 1 3.500 15V6.500A1.500 1.500 0 0 1 5 5zM8 9.200h8M8 12.500h5"/>`,
   link: `<path ${S} d="M10 14a4 4 0 0 0 5.700 0l3.100-3.100a4 4 0 0 0-5.700-5.700L12 6.300M14 10a4 4 0 0 0-5.700 0l-3.100 3.100a4 4 0 0 0 5.700 5.700l1.100-1.100"/>`,
+  star: `<path ${S} d="m12 3.800 2.500 5.100 5.600.8-4 3.900.9 5.600-5-2.600-5 2.600.9-5.600-4-3.900 5.600-.8z"/>`,
+  starred: `<path ${F} stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="m12 3.800 2.500 5.100 5.600.8-4 3.900.9 5.600-5-2.600-5 2.600.9-5.600-4-3.900 5.600-.8z"/>`,
   note: `<path ${S} d="M9.500 17V6.500l9-2V15"/><circle ${F} cx="7" cy="17" r="2.700"/><circle ${F} cx="16" cy="15" r="2.700"/>`,
 };
 // Les seules chaînes passées à innerHTML sont celles ci-dessus, jamais du texte reçu.
@@ -34,11 +40,23 @@ document.querySelectorAll('[data-icon]').forEach(e => icon(e, e.dataset.icon));
 // Une image, ou une note de musique quand il n'y en a pas.
 // Clair ou sombre, d'après la luminance.
 const bright = c => { const n = parseInt(c.slice(1), 16); return (n >> 16) * .299 + (n >> 8 & 255) * .587 + (n & 255) * .114 > 150; };
-function cover(el, url, bare) {
+// `low` : la même en petit, déjà chargée, montrée en attendant la grande. Un échec est réessayé trois fois.
+function cover(el, url, bare, low) {
   if (el.dataset.url === url) return;
   el.dataset.url = url; delete el.dataset.now;
-  const none = () => { if (el.dataset.url === url) { el.replaceChildren(); if (!bare) icon(el, 'note'); } };
-  if (!url || !url.startsWith('https://')) { none(); return; }
-  const im = new Image(); im.alt = ''; im.draggable = false; im.decoding = 'async'; im.loading = 'lazy';
-  im.onerror = none; im.src = url; el.replaceChildren(im);
+  const web = u => !!u && u.startsWith('https://'), mine = () => el.dataset.url === url;
+  const picture = u => { const im = new Image(); im.alt = ''; im.draggable = false; im.decoding = 'async'; im.src = u; return im; };
+  if (!web(url)) { el.replaceChildren(); if (!bare) icon(el, 'note'); return; }
+  el.replaceChildren(...(web(low) && low !== url ? [picture(low)] : []));
+  const load = n => {
+    const im = new Image(); im.alt = ''; im.draggable = false; im.decoding = 'async'; if (low === undefined) im.loading = 'lazy';
+    im.onload = () => { if (mine()) { delete el.dataset.now; el.replaceChildren(im); } };
+    im.onerror = () => {
+      im.remove(); if (!mine()) return;
+      if (!el.firstChild && !bare) icon(el, 'note');
+      if (n < 3) setTimeout(() => { if (mine()) load(n + 1); }, [600, 2500, 8000][n]);
+    };
+    im.src = url; el.append(im);
+  };
+  load(0);
 }

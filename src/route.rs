@@ -25,6 +25,11 @@ pub enum Ui {
     SetMediaKeys { on: bool },
     SetAutostart { on: bool },
     SetSolo { on: bool },
+    SetFloat { on: bool },
+    SetShortcuts { on: bool },
+    SetUpdates { on: bool },
+    /// Ouvre la page de téléchargement de CoverDock.
+    GetUpdate,
     SetLogo { night: bool },
     CopyLog,
     /// Ouvre un des liens de l'auteur, par son rang : la page n'envoie jamais d'adresse.
@@ -41,7 +46,7 @@ pub enum Action {
     Engine(Value),
 }
 
-const ENGINE: [&str; 14] = ["toggle", "next", "prev", "seek", "volume", "shuffle", "repeat", "playlists", "tracks", "search", "play", "playSong", "lyrics", "albums"];
+const ENGINE: [&str; 19] = ["queue", "jump", "playNext", "addTo", "favorite", "toggle", "next", "prev", "seek", "volume", "shuffle", "repeat", "playlists", "tracks", "search", "play", "playSong", "lyrics", "albums"];
 
 pub fn from_ui(body: &str) -> Option<Action> {
     let v: Value = serde_json::from_str(body).ok()?;

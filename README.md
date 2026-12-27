@@ -60,12 +60,17 @@
 | Copy the song’s link | Hover the cover, or press **Ctrl+C** in the panel |
 | Open settings | Right-click it |
 | Quit | Right-click the icon near the clock, then **Quit CoverDock** |
+| See what plays next | The **Up next** button, under the player |
+| Play next, add to a playlist, copy a link | Right-click a song |
+| Add to your favorites | The star next to the title |
+| Use shortcuts in any app or game | Settings, then **Shortcuts everywhere** |
+| Keep it visible over games | Settings, then **Stay visible in fullscreen** (borderless mode) |
 | Turn off the Discord status | Settings, then **Show the current song** |
 
 ## Good to know
 
 - **This is unofficial.** CoverDock plays through music.apple.com in a hidden window, and lyrics come from the same site. Apple doesn’t provide or support this, so a change on their side can break it at any time.
-- **Privacy.** CoverDock never reads your password and has no tracking. Your sign-in and settings stay on your PC, in `%LOCALAPPDATA%\CoverDock`. It talks to Apple, and to the Discord app on your PC if it’s open.
+- **Privacy.** CoverDock never reads your password and has no tracking. Your sign-in and settings stay on your PC, in `%LOCALAPPDATA%\CoverDock`. It talks to Apple, to the Discord app on your PC if it’s open, and to GitHub once a day to check for a new version (you can turn that off).
 - **Discord status** is on by default. Anyone who can see your status can see your song. CoverDock tells you the first time, before anything is shared.
 - **Something wrong?** Go to Settings, click **Copy diagnostics**, and paste it in an [issue](../../issues). It holds times and error codes, not your songs or account.
 

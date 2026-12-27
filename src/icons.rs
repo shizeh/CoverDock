@@ -3,7 +3,7 @@
 use std::{
     sync::{Arc, Mutex},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use windows::{
     core::w,
@@ -22,7 +22,8 @@ use windows::{
 /// Bords gauche et droit de chaque bouton, en pixels d'écran.
 pub type Busy = Arc<Mutex<Vec<(i32, i32)>>>;
 
-/// Regarde toutes les deux secondes, à part : la barre peut mettre du temps à répondre.
+/// À part, car la barre peut mettre du temps à répondre. Chaque regard coûte cher à Windows :
+/// toutes les deux secondes quand on vient de changer de fenêtre, sinon toutes les quinze.
 pub fn watch() -> Busy {
     let busy = Busy::default();
     let out = busy.clone();
@@ -33,7 +34,18 @@ pub fn watch() -> Busy {
         }) else {
             return;
         };
+        let (mut front, mut changed, mut looked) = (crate::win::foreground() as isize, Instant::now(), None::<Instant>);
         loop {
+            let now = crate::win::foreground() as isize;
+            if now != front {
+                (front, changed) = (now, Instant::now());
+            }
+            let pace = Duration::from_secs(if changed.elapsed() < Duration::from_secs(8) { 0 } else { 15 });
+            if looked.is_some_and(|t| t.elapsed() < pace) {
+                thread::sleep(Duration::from_secs(1));
+                continue;
+            }
+            looked = Some(Instant::now());
             if let Ok(found) = look(&uia) {
                 *out.lock().unwrap() = found;
             }

@@ -5,10 +5,14 @@ mod geom;
 mod lang;
 mod route;
 mod settings;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod update;
 #[cfg(windows)]
 mod app;
 #[cfg(windows)]
 mod icons;
+#[cfg(windows)]
+mod keys;
 #[cfg(windows)]
 mod tray;
 #[cfg(windows)]

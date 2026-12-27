@@ -43,6 +43,18 @@ pub fn cursor_x() -> i32 {
     p.x
 }
 
+/// Ce qu'on voit de la barre des tâches.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Seen {
+    Yes,
+    /// Masquée automatiquement.
+    Away,
+    /// Une app en plein écran la couvre.
+    Behind(HWND),
+    /// Une de nos fenêtres est devant : rien n'a changé.
+    Ours,
+}
+
 /// La barre des tâches principale et ce qui l'entoure.
 pub struct Taskbar {
     pub hwnd: HWND,
@@ -72,22 +84,29 @@ pub fn taskbar() -> Option<Taskbar> {
 }
 
 impl Taskbar {
-    /// Faux quand elle est masquée automatiquement ou derrière un jeu en plein écran.
-    pub fn shown(&self, ours: &[HWND]) -> bool {
+    /// Masquée automatiquement, ou derrière un jeu ou une vidéo en plein écran ?
+    pub fn seen(&self, ours: &[HWND]) -> Seen {
         let seen = self.rect.bottom().min(self.screen.bottom()) - self.rect.y.max(self.screen.y);
-        if seen * 2 < self.rect.h {
-            return false;
-        }
         unsafe {
             let front = GetForegroundWindow();
-            if front.is_null() || front == self.hwnd || ours.contains(&front) || !covers(window_rect(front), self.screen) {
-                return true;
+            if ours.contains(&front) {
+                return Seen::Ours;
+            }
+            if seen * 2 < self.rect.h {
+                return Seen::Away;
+            }
+            if front.is_null() || front == self.hwnd || !covers(window_rect(front), self.screen) {
+                return Seen::Yes;
             }
             let mut name = [0u16; 64];
             let n = GetClassNameW(front, name.as_mut_ptr(), 64).max(0) as usize;
             // Le bureau, le menu Démarrer et la vue des tâches couvrent aussi l'écran.
-            matches!(String::from_utf16_lossy(&name[..n]).as_str(),
-                "Progman" | "WorkerW" | "Windows.UI.Core.CoreWindow" | "XamlExplorerHostIslandWindow")
+            if matches!(String::from_utf16_lossy(&name[..n]).as_str(),
+                "Progman" | "WorkerW" | "Windows.UI.Core.CoreWindow" | "XamlExplorerHostIslandWindow") {
+                Seen::Yes
+            } else {
+                Seen::Behind(front)
+            }
         }
     }
 }
@@ -99,10 +118,10 @@ pub fn prepare_bar(h: HWND) {
     }
 }
 
-/// Pose le lecteur sur la barre et l'y remet si Windows a fait passer la barre devant.
-pub fn place_bar(h: HWND, taskbar: HWND, r: Rect) {
+/// Pose le lecteur au-dessus de la barre (ou du jeu) et l'y remet si l'autre est passé devant.
+pub fn place_bar(h: HWND, under: HWND, r: Rect) {
     unsafe {
-        let mut above = GetWindow(taskbar, GW_HWNDPREV);
+        let mut above = GetWindow(under, GW_HWNDPREV);
         let mut on_top = false;
         for _ in 0..500 {
             if above.is_null() || above == h {
@@ -215,5 +234,48 @@ impl Single {
     }
     pub fn asked(&self) -> bool {
         unsafe { WaitForSingleObject(self.0, 0) == WAIT_OBJECT_0 }
+    }
+}
+
+pub const NONE: HWND = std::ptr::null_mut();
+
+/// Lit une petite page en HTTPS. Rien en cas de problème : on réessaiera un autre jour.
+pub fn https_get(host: &str, path: &str) -> Option<String> {
+    use windows_sys::Win32::Networking::WinHttp::*;
+    struct Handle(*mut c_void);
+    impl Drop for Handle {
+        fn drop(&mut self) {
+            unsafe { WinHttpCloseHandle(self.0) };
+        }
+    }
+    let open = |h: *mut c_void| (!h.is_null()).then_some(Handle(h));
+    let none = std::ptr::null_mut();
+    unsafe {
+        let session = open(WinHttpOpen(w!("CoverDock"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, null(), null(), 0))?;
+        WinHttpSetTimeouts(session.0, 10000, 10000, 10000, 10000);
+        let link = open(WinHttpConnect(session.0, wide(host).as_ptr(), 443, 0))?;
+        let ask = open(WinHttpOpenRequest(link.0, w!("GET"), wide(path).as_ptr(), null(), null(), null(), WINHTTP_FLAG_SECURE))?;
+        if WinHttpSendRequest(ask.0, null(), 0, null(), 0, 0, 0) == 0 || WinHttpReceiveResponse(ask.0, none) == 0 {
+            return None;
+        }
+        let (mut code, mut size) = (0u32, 4u32);
+        WinHttpQueryHeaders(ask.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, null(), (&raw mut code).cast(), &mut size, none.cast());
+        if code != 200 {
+            return None;
+        }
+        let (mut out, mut part) = (vec![], [0u8; 8192]);
+        loop {
+            let mut n = 0;
+            if WinHttpReadData(ask.0, part.as_mut_ptr().cast(), part.len() as u32, &mut n) == 0 {
+                return None;
+            }
+            if n == 0 {
+                return String::from_utf8(out).ok();
+            }
+            out.extend_from_slice(&part[..n as usize]);
+            if out.len() > 1 << 20 {
+                return None;
+            }
+        }
     }
 }

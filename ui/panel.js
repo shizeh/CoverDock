@@ -6,7 +6,7 @@ const home = () => cfg.view === 'A' ? 'now' : 'library';
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 const clock = s => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 const fill = (r) => r.style.setProperty('--p', (r.max > 0 ? r.value / r.max * 100 : 0) + '%');
-function go(s) { screen = s; route(); }
+function go(s) { screen = s; closeMenu(); if (s === 'settings') $('settings').querySelector('.scroll').scrollTop = 0; route(); }
 function route() {
   const s = !['settings', 'look'].includes(screen) && status !== 'ready' ? 'gate' : screen;
   B.dataset.screen = s; B.dataset.view = cfg.view;
@@ -35,9 +35,12 @@ function draw() {
   if (on && lyr && words.id !== st.id) askWords();
   $('name').textContent = on ? st.name : tr('Nothing playing'); $('artist').textContent = on ? st.artist : tr('Pick a playlist');
   $('share').hidden = !on || !st.link;
+  const fav = st.fav === true, say = fav ? tr('Remove from favorites') : tr('Add to favorites');
+  $('more').hidden = !on;
+  $('fav').hidden = !on || typeof st.fav !== 'boolean'; icon($('fav'), fav ? 'starred' : 'star'); $('fav').setAttribute('aria-pressed', fav); $('fav').title = say; $('fav').setAttribute('aria-label', say);
   $('miniName').textContent = st.name || ''; $('miniArtist').textContent = st.artist || '';
   $('from').textContent = on && st.context ? st.context.name : '';
-  cover($('big'), on ? st.img : ''); cover($('miniArt'), on ? st.thumb : ''); background(on ? st.thumb : '');
+  cover($('big'), on ? st.img : '', false, on ? st.thumb : ''); cover($('miniArt'), on ? st.thumb : ''); background(on ? st.thumb : '');
   for (const b of document.querySelectorAll('.toggle')) { icon(b, st.loading ? 'wait' : st.playing ? 'pause' : 'play'); b.setAttribute('aria-label', st.playing ? tr('Pause') : tr('Play')); }
   $('shuffle').setAttribute('aria-pressed', !!st.shuffle);
   $('repeat').setAttribute('aria-pressed', !!st.repeat); $('repeat').toggleAttribute('data-one', st.repeat === 1);
@@ -132,12 +135,51 @@ function card(p, cls = '') {
   b.append(a, el('span', '', p.name || tr('Untitled'))); if (p.artist) b.append(el('span', 'by', p.artist));
   b.title = p.name; b.onclick = () => openList(p); return b;
 }
+// ---- Clic droit sur un son ----
+function closeMenu() { $('menu').hidden = true; $('menu').replaceChildren(); }
+function menu(s, x, y) {
+  const box = $('menu');
+  const row = (name, text, run) => { const b = el('button'), i = el('i'); b.setAttribute('role', 'menuitem'); icon(i, name); b.append(i.firstChild, el('span', '', text)); b.onclick = run; return b; };
+  const show = (...rows) => {
+    box.replaceChildren(...rows); box.hidden = false; box.scrollTop = 0;
+    box.style.left = Math.max(8, Math.min(x, innerWidth - box.offsetWidth - 8)) + 'px'; box.style.top = Math.max(8, Math.min(y, innerHeight - box.offsetHeight - 8)) + 'px';
+    box.querySelector('button')?.focus({ preventScroll: true });
+  };
+  const mine = (lists || []).filter(p => p.edit), act = m => () => { closeMenu(); post(m); };
+  show(...[s.id !== st.id && row('next1', tr('Play next'), act({ t: 'playNext', id: s.id })),
+    row('plus', tr('Add to a playlist'), () => show(...(mine.length ? mine.map(p => row('list', p.name || tr('Untitled'), act({ t: 'addTo', id: s.id, to: p.id, name: p.name }))) : [el('p', '', tr('You don’t have a playlist you can edit.'))]))),
+    s.link && row('link', tr('Copy link'), () => { closeMenu(); copy(s.link, tr('Link copied.')); })].filter(Boolean));
+}
+// Selon les PC, Windows annonce le clic droit par l'un ou l'autre de ces deux signaux.
+function rightClick(e, song) {
+  const open = ev => { ev.preventDefault(); const s = song(), r = e.getBoundingClientRect(); if (s) menu(s, ev.clientX || r.left + 40, ev.clientY || r.top + 30); };
+  e.addEventListener('contextmenu', open); e.addEventListener('auxclick', ev => { if (ev.button === 2) open(ev); });
+}
+addEventListener('pointerdown', e => { if (!$('menu').hidden && !$('menu').contains(e.target)) closeMenu(); }, true);
+addEventListener('scroll', e => { if (e.target !== $('menu')) closeMenu(); }, true);
+const current = () => st.active && { id: st.id, link: st.link };
+for (const id of ['cover', 'song']) rightClick($(id), current);
+$('more').onclick = () => { const r = $('more').getBoundingClientRect(); menu(current(), r.right - 216, r.bottom + 4); };
+
+// ---- File d'attente ----
+const askQueue = () => { if (screen === 'queue') post({ t: 'queue' }); };
+let ahead = '';
+function drawQueue(m) {
+  ahead = st.id; $('ahead').replaceChildren(...m.items.map(s => songRow(s, true, () => post({ t: 'jump', n: s.n, id: s.id }))));
+  $('quMsg').textContent = m.items.length ? '' : tr('Nothing after this song.');
+}
+$('next').onclick = () => { $('quMsg').textContent = ''; go('queue'); askQueue(); };
+$('quBack').onclick = () => go('now');
+
 let trail = []; // artiste ouvert avant un album, pour y revenir
 function songRow(s, pic, click) {
   const b = el('button', 'song'), t = el('span', 'txt'); b.dataset.song = s.id; b.disabled = !s.ok;
   if (pic) { const a = el('span', 'art'); cover(a, s.img); b.append(a); }
   t.append(el('span', 't1', s.name), el('span', '', s.artist)); b.append(t, el('span', 'len', clock(s.ms / 1000)));
-  b.onclick = click; return b;
+  b.onclick = click; if (!s.ok) return b;
+  // Trois points au survol, ou clic droit n'importe où sur la ligne : le même menu.
+  const d = el('span', 'dots'); d.title = tr('More'); icon(d, 'dots'); d.onclick = e => { e.stopPropagation(); const r = d.getBoundingClientRect(); menu(s, r.right - 216, r.bottom + 4); }; b.append(d);
+  rightClick(b, () => s); return b;
 }
 function marks() {
   document.querySelectorAll('.song').forEach(b => b.classList.toggle('on', st.active && b.dataset.song === st.id));
@@ -175,11 +217,13 @@ document.querySelectorAll('.set').forEach(b => { b.onclick = () => { before = sc
 $('setBack').onclick = () => go(before || home());
 addEventListener('keydown', e => {
   if (e.ctrlKey && e.key === 'c' && st.link && !/^INPUT$/.test(document.activeElement?.tagName)) { e.preventDefault(); $('share').click(); return; }
+  if (e.key === 'Escape' && !$('menu').hidden) { closeMenu(); return; }
+  if (/^Arrow(Up|Down)$/.test(e.key) && !$('menu').hidden) { e.preventDefault(); const a = [...$('menu').querySelectorAll('button')], i = a.indexOf(document.activeElement); a.at((i + (e.key === 'ArrowDown' ? 1 : -1) + a.length) % a.length)?.focus(); return; }
   if (e.key === 'Escape') {
     if (screen === 'library' && $('q').value) { $('q').value = ''; $('q').oninput(); }
     else if (screen === 'look') go('settings');
     else if (status !== 'ready' && screen !== 'settings' || screen === home()) post({ t: 'closePanel' });
-    else if (screen === 'settings') $('setBack').click(); else if (screen === 'playlist') $('plBack').click(); else go(home());
+    else if (screen === 'settings') $('setBack').click(); else if (screen === 'playlist') $('plBack').click(); else if (screen === 'queue') go('now'); else go(home());
   } else if (e.key === ' ' && !/^(BUTTON|INPUT)$/.test(document.activeElement?.tagName)) { e.preventDefault(); post({ t: 'toggle' }); }
 });
 
@@ -190,8 +234,13 @@ document.querySelectorAll('[name=lang]').forEach(r => { r.onchange = () => post(
 $('auto').onchange = e => post({ t: 'setAutostart', on: e.target.checked });
 $('keys').onchange = e => post({ t: 'setMediaKeys', on: e.target.checked });
 document.querySelectorAll('[name=logo]').forEach(r => { r.onchange = () => post({ t: 'setLogo', night: r.value === 'night' }); });
+$('hot').onchange = e => post({ t: 'setShortcuts', on: e.target.checked });
+$('upd').onchange = e => post({ t: 'setUpdates', on: e.target.checked });
+$('getNew').onclick = () => post({ t: 'getUpdate' });
+$('float').onchange = e => post({ t: 'setFloat', on: e.target.checked });
 $('solo').onchange = e => post({ t: 'setSolo', on: e.target.checked });
 $('diag').onclick = () => post({ t: 'copyLog' });
+$('fav').onclick = () => post({ t: 'favorite', id: st.id, on: st.fav !== true });
 $('share').onclick = () => copy(st.link, tr('Link copied.'));
 async function copy(text, done = tr('Diagnostics copied.')) { try { await navigator.clipboard.writeText(text); toast(done); } catch { toast(tr('Couldn’t copy. Try again.')); } }
 $('out').onclick = () => post({ t: 'signOut' });
@@ -269,12 +318,17 @@ window.__on = m => {
       document.querySelectorAll('[name=view]').forEach(r => { r.checked = r.value === m.view; });
       document.querySelectorAll('[name=theme]').forEach(r => { r.checked = r.value === m.theme; });
       document.querySelectorAll('[name=lang]').forEach(r => { r.checked = r.value === m.lang; });
-      $('auto').checked = m.autostart; $('keys').checked = m.mediaKeys; $('solo').checked = m.solo; document.querySelectorAll('[name=logo]').forEach(r => { r.checked = (r.value === 'night') === !!m.nightLogo; }); document.querySelector('.logo').src = m.nightLogo ? 'logo-night.svg' : 'logo-day.svg'; $('by').textContent = tr('Made by ') + m.author; $('ver').textContent = 'Version ' + m.version;
+      $('auto').checked = m.autostart; $('keys').checked = m.mediaKeys; $('solo').checked = m.solo; $('float').checked = !!m.float; $('hot').checked = !!m.shortcuts; $('hotList').hidden = !m.shortcuts; $('upd').checked = !!m.updates;
+      $('keysTaken').hidden = !(m.shortcuts && m.keysTaken); $('keysTaken').textContent = tr('Used by another app: {name}').replace('{name}', m.keysTaken || '');
+      $('newer').hidden = !m.newer; $('newer').firstElementChild.textContent = tr('CoverDock {name} is out').replace('{name}', m.newer || ''); B.classList.toggle('fresh', !!m.newer); document.querySelectorAll('[name=logo]').forEach(r => { r.checked = (r.value === 'night') === !!m.nightLogo; }); document.querySelector('.logo').src = m.nightLogo ? 'logo-night.svg' : 'logo-day.svg'; $('by').textContent = tr('Made by ') + m.author; $('ver').textContent = 'Version ' + m.version;
       $('links').replaceChildren(...(m.links || []).map((name, n) => { const b = el('button', '', tr(name)); b.onclick = () => post({ t: 'openLink', n }); return b; })); $('keysNote').hidden = !m.keysLater; route(); break;
-    case 'open': shown = true; tellDiscord(); B.classList.remove('off'); if (m.settings) { if (!['settings', 'look'].includes(screen)) before = screen; screen = 'settings'; } else if (['settings', 'look'].includes(screen)) screen = home(); route(); break;
-    case 'hidden': shown = false; B.classList.add('off'); break;
+    case 'open': shown = true; tellDiscord(); B.classList.remove('off'); if (m.settings) { if (!['settings', 'look'].includes(screen)) before = screen; screen = 'settings'; $('settings').querySelector('.scroll').scrollTop = 0; } else if (['settings', 'look'].includes(screen)) screen = home(); route(); break;
+    case 'queue': if (screen === 'queue') drawQueue(m); break;
+    case 'done': toast(tr(m.msg).replace('{name}', m.name || '')); break;
+    case 'favorited': toast(m.on ? tr('Added to favorites.') : tr('Removed from favorites.')); break;
+    case 'hidden': shown = false; closeMenu(); B.classList.add('off'); break;
     case 'status': status = m.s; if (status === 'signedOut') { lists = null; open = null; st = { active: false }; if (screen === 'playlist') screen = home(); draw(); drawLists(); } gate(); route(); tellDiscord(); break;
-    case 'state': st = m; draw(); if (lyr && !m.loading && words.id === m.id && !words.asked) { words.asked = true; post({ t: 'lyrics' }); } break;
+    case 'state': { const old = st; st = m; draw(); if (!m.loading && (ahead !== m.id || old.shuffle !== m.shuffle)) { ahead = m.id; askQueue(); } } if (lyr && !m.loading && words.id === m.id && !words.asked) { words.asked = true; post({ t: 'lyrics' }); } break;
     case 'lyrics': drawWords(m); break;
     case 'log': copy(m.text); break;
     case 'playlists': lists = m.items || false; drawLists(); break;

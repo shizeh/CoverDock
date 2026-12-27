@@ -12,7 +12,7 @@ button:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
 #open{position:relative;flex:1;min-width:0;height:100%;display:flex;align-items:center;gap:8px;padding:0 6px;text-align:left}
 #open{border-radius:var(--r,6px)}#bar:hover #open{background:var(--h)}
 .art{flex:none;width:24px;height:24px;border-radius:5px;overflow:hidden;display:grid;place-items:center}
-.art img{width:100%;height:100%;object-fit:cover;display:block}.art svg{width:18px;opacity:.85}
+.art>*{grid-area:1/1}.art img{width:100%;height:100%;object-fit:cover;display:block}.art svg{width:18px;opacity:.85}
 .txt{flex:1;min-width:0;display:grid}.txt span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #artist{font-size:11px;opacity:.72}
 #ctl{position:absolute;right:6px;top:0;bottom:0;display:flex;align-items:center;opacity:0;pointer-events:none;transition:opacity .12s}
@@ -21,6 +21,7 @@ button:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
 #bar:is(:hover,:has(:focus-visible)):not(.solo) .txt{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 104px),transparent calc(100% - 84px))}
 .always:not(.solo) #ctl{opacity:1;pointer-events:auto}.always:not(.solo) .txt{padding-right:92px}.always:not(.solo) .txt{-webkit-mask-image:none!important}
 .never #ctl{display:none}.never .txt{-webkit-mask-image:none!important}
+.float #back{background:#16161ce0;opacity:1}
 .round .art{border-radius:50%}
 #line{position:absolute;left:38px;right:8px;bottom:3px;height:2px;border-radius:1px;background:var(--h);overflow:hidden}#line i{display:block;height:100%;width:0;background:currentColor;opacity:.8}
 .solo #open{justify-content:center;padding:0}.solo .txt,.solo #line,.solo #ctl{display:none}

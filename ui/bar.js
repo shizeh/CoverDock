@@ -3,7 +3,7 @@ let status = 'loading', st = { active: false }, info = null, look = {};
 function draw() {
   const on = status === 'ready', idle = { loading: tr('Loading…'), signedOut: tr('Sign in'), offline: tr('Offline'), broken: tr('Apple Music unavailable') }[status];
   $('name').textContent = st.active && on ? st.name : on && info ? info : 'CoverDock';
-  $('artist').textContent = !on ? idle : st.active ? st.artist : info ? tr('Last playlist') : tr('Pick a playlist');
+  if (!flash) $('artist').textContent = !on ? idle : st.active ? st.artist : info ? tr('Last playlist') : tr('Pick a playlist');
   cover($('art'), on && st.active ? st.thumb : '');
   icon($('toggle'), st.loading ? 'wait' : st.playing ? 'pause' : 'play');
   $('open').title = on && st.active ? `${st.name} · ${st.artist}` : `CoverDock · ${on ? tr('Pick a playlist') : idle}`;
@@ -19,18 +19,22 @@ function draw() {
 // Rust choisit la largeur ; trop étroit pour du texte, il ne reste que la pochette.
 const solo = () => $('bar').classList.toggle('solo', innerWidth < 90);
 addEventListener('resize', solo);
+// Un favori ajouté au clavier, panneau fermé : la barre le confirme deux secondes.
+let flash = 0;
 window.__on = m => {
+  if (m.t === 'favorited') { clearTimeout(flash); $('artist').textContent = (m.on ? '★ ' : '☆ ') + (m.on ? tr('Added to favorites.') : tr('Removed from favorites.')); flash = setTimeout(() => { flash = 0; draw(); }, 2000); return; }
+  if (!['status', 'state', 'config'].includes(m.t)) return;
   if (m.t === 'status') status = m.s;
   if (m.t === 'state') { st = m; info = m.context?.name || null; }
   if (m.t === 'config') {
     look = m.look || {};
     const b = $('bar').classList, css = document.body.style;
     // Sur un fond choisi, le texte automatique suit la clarté de ce fond et non celle de la barre.
-    const light = look.back === 'cover' ? false : look.back === 'color' && look.opacity >= 50 ? bright(look.color) : m.taskbarLight;
+    const light = look.back === 'cover' ? false : look.back === 'color' && look.opacity >= 50 ? bright(look.color) : m.taskbarLight && !m.floating;
     document.body.classList.toggle('light', light);
     look.text ? css.setProperty('--fg', look.text) : css.removeProperty('--fg');
     css.setProperty('--b', look.back === 'color' ? look.color : 'none'); css.setProperty('--o', look.back === 'none' ? 1 : look.opacity / 100); css.setProperty('--r', look.radius + 'px');
-    b.toggle('always', look.controls === 'always'); b.toggle('never', look.controls === 'never'); b.toggle('round', !!look.round);
+    b.toggle('float', !!m.floating && look.back === 'none'); b.toggle('always', look.controls === 'always'); b.toggle('never', look.controls === 'never'); b.toggle('round', !!look.round);
   }
   draw();
 };
