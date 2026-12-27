@@ -73,7 +73,7 @@ pub fn from_engine(body: &str) -> Option<FromEngine> {
         "status" => FromEngine::Status(v),
         "last" => FromEngine::Last(serde_json::from_value(v.get_mut("playlist")?.take()).ok()?),
         "log" => FromEngine::Log(v.get("m")?.as_str()?.chars().take(200).collect()),
-        "state" | "playlists" | "tracks" | "found" | "error" | "lyrics" | "albums" => FromEngine::Show(v),
+        "state" | "playlists" | "tracks" | "found" | "error" | "lyrics" | "albums" | "queue" | "artist" | "done" | "favorited" => FromEngine::Show(v),
         _ => return None,
     })
 }
@@ -94,6 +94,30 @@ mod tests {
         assert_eq!(from_ui(r#"{"t":"setTheme","v":"dark"}"#), Some(Action::Ui(Ui::SetTheme { v: Theme::Dark })));
         assert!(matches!(from_ui(r#"{"t":"setLook","v":{"controls":"always"}}"#), Some(Action::Ui(Ui::SetLook { .. }))));
         assert!(matches!(from_ui(r#"{"t":"seek","s":12}"#), Some(Action::Engine(_))));
+    }
+    /// Les noms de messages écrits après `start` dans un fichier de l'interface.
+    fn names(file: &'static str, start: &str) -> Vec<&'static str> {
+        let mut all: Vec<_> = file.split(start).skip(1).filter_map(|r| r.split('\'').next()).collect();
+        all.sort_unstable();
+        all.dedup();
+        all
+    }
+    #[test]
+    fn everything_the_engine_says_gets_through() {
+        let said = names(include_str!("../ui/engine.js"), "send({ t: '");
+        assert!(said.len() > 10, "{said:?}");
+        let lost: Vec<_> = said.into_iter().filter(|t| !matches!(*t, "last" | "log") && from_engine(&format!(r#"{{"t":"{t}"}}"#)).is_none()).collect();
+        assert!(lost.is_empty(), "messages perdus : {lost:?}");
+    }
+    #[test]
+    fn everything_the_interface_asks_is_known() {
+        for file in [include_str!("../ui/panel.js"), include_str!("../ui/bar.js"), include_str!("../ui/common.js")] {
+            for t in [names(file, "post({ t: '"), names(file, "act({ t: '")].concat() {
+                let known = ENGINE.contains(&t)
+                    || serde_json::from_str::<Ui>(&format!(r#"{{"t":"{t}"}}"#)).map_or_else(|e| !e.to_string().contains("unknown variant"), |_| true);
+                assert!(known, "demande inconnue : {t}");
+            }
+        }
     }
     #[test]
     fn engine_cannot_use_ui_commands() {
