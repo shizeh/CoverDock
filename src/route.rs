@@ -46,7 +46,7 @@ pub enum Action {
     Engine(Value),
 }
 
-const ENGINE: [&str; 19] = ["queue", "jump", "playNext", "addTo", "favorite", "toggle", "next", "prev", "seek", "volume", "shuffle", "repeat", "playlists", "tracks", "search", "play", "playSong", "lyrics", "albums"];
+const ENGINE: [&str; 20] = ["artist", "queue", "jump", "playNext", "addTo", "favorite", "toggle", "next", "prev", "seek", "volume", "shuffle", "repeat", "playlists", "tracks", "search", "play", "playSong", "lyrics", "albums"];
 
 pub fn from_ui(body: &str) -> Option<Action> {
     let v: Value = serde_json::from_str(body).ok()?;

@@ -41,8 +41,8 @@ header h2{flex:1;min-width:0;font-size:22px;font-weight:700;letter-spacing:-.01e
 #lines.still p,#lines .none{font-size:18px;font-weight:600;line-height:1.5;margin:0 0 4px}#lines .none{color:var(--dim);text-align:center}
 .lyr #lyrics{display:block}.lyr #cover{display:none}.lyr #about{text-align:center;margin-top:16px}
 .ttl{padding-top:8px}
-.ttl{padding:16px 32px 10px;display:flex;align-items:center;gap:10px}.ttl>div{flex:1;min-width:0}#fav{margin-right:-6px;color:var(--dim)}#more{margin-right:-8px;color:var(--dim)}#fav[aria-pressed=true]{color:var(--fg)}.ttl h1,.ttl p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ttl h1{font-size:19px;font-weight:650}.ttl p{font-size:16px;color:var(--dim)}
+.ttl{padding:16px 32px 10px;display:flex;align-items:center;gap:10px}.ttl>div{flex:1;min-width:0}#fav{margin-right:-6px;color:var(--dim)}#more{margin-right:-8px;color:var(--dim)}#fav[aria-pressed=true]{color:var(--fg)}.ttl h1,#artist{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ttl h1{font-size:19px;font-weight:650}#artist{display:block;max-width:100%;padding:0;border-radius:4px;text-align:left;font-size:16px;color:var(--dim)}#artist:enabled:hover{color:var(--fg);text-decoration:underline;text-underline-offset:3px}#artist:disabled{opacity:1;cursor:default}
 input[type=range]{appearance:none;display:block;height:20px;margin:0;background:none;cursor:pointer;--p:0%}
 #seek{margin:0 32px;width:calc(100% - 64px)}
 input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(to right,var(--fg) var(--p),var(--soft) var(--p))}

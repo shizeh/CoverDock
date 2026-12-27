@@ -276,6 +276,18 @@
     for (const l of [results, ...[...loaded.values()].map(l => l.raw), mk.queue?.items || []]) { const s = l.find(s => s.id === id); if (s) return s; }
     return mk.nowPlayingItem?.id === id ? mk.nowPlayingItem : null;
   };
+  // Les artistes d'un titre : souvent un, parfois plusieurs. Sans fiche au catalogue, on cherche par le nom.
+  async function artistsOf(id) {
+    const s = pick(id), c = s && catalog(s), name = s?.attributes?.artistName || '';
+    let got = [];
+    if (c) got = await api(`/v1/catalog/${land()}/songs/${c}/artists`).then(r => r.data || [], () => []);
+    if (!got.length && name) {
+      const found = await api(`/v1/catalog/${land()}/search`, { term: name, types: 'artists', limit: 5 }).then(r => r.results?.artists?.data || [], () => []);
+      const same = found.filter(a => a.attributes?.name?.toLowerCase() === name.toLowerCase()); got = (same.length ? same : found).slice(0, 1);
+    }
+    if (!got.length) { fail('Couldn’t find this artist.'); return; }
+    send({ t: 'artist', id, items: got.map(a => ({ id: 'artist.' + a.id, name: a.attributes?.name || name, img: art(a.attributes?.artwork, 200) })) });
+  }
   async function playNext(id) {
     const s = pick(id);
     if (!s || !playable(s)) { fail('This song is no longer available.'); return; }
@@ -355,6 +367,7 @@
         case 'albums': await albums(m.id); break;
         case 'lyrics': await lyrics(); break;
         case 'queue': queue(); break;
+        case 'artist': await artistsOf(m.id); break;
         case 'jump': if (Number.isInteger(m.n) && it) await jump(m.n, m.id); break;
         case 'playNext': await playNext(m.id); break;
         case 'addTo': await addTo(m.id, m.to, typeof m.name === 'string' ? m.name : ''); break;

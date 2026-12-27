@@ -62,6 +62,7 @@
 | Quit | Right-click the icon near the clock, then **Quit CoverDock** |
 | See what plays next | The **Up next** button, under the player |
 | Play next, add to a playlist, copy a link | Right-click a song |
+| See more from an artist | Click their name under the title |
 | Add to your favorites | The star next to the title |
 | Use shortcuts in any app or game | Settings, then **Shortcuts everywhere** |
 | Keep it visible over games | Settings, then **Stay visible in fullscreen** (borderless mode) |

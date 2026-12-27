@@ -33,7 +33,7 @@ function draw() {
   const on = st.active;
   B.classList.toggle('play', on); B.classList.toggle('paused', !st.playing);
   if (on && lyr && words.id !== st.id) askWords();
-  $('name').textContent = on ? st.name : tr('Nothing playing'); $('artist').textContent = on ? st.artist : tr('Pick a playlist');
+  $('name').textContent = on ? st.name : tr('Nothing playing'); $('artist').textContent = on ? st.artist : tr('Pick a playlist'); $('artist').disabled = !on || !st.artist; $('artist').title = on && st.artist ? tr('Go to artist') : '';
   $('share').hidden = !on || !st.link;
   const fav = st.fav === true, say = fav ? tr('Remove from favorites') : tr('Add to favorites');
   $('more').hidden = !on;
@@ -137,19 +137,30 @@ function card(p, cls = '') {
 }
 // ---- Clic droit sur un son ----
 function closeMenu() { $('menu').hidden = true; $('menu').replaceChildren(); }
-function menu(s, x, y) {
-  const box = $('menu');
-  const row = (name, text, run) => { const b = el('button'), i = el('i'); b.setAttribute('role', 'menuitem'); icon(i, name); b.append(i.firstChild, el('span', '', text)); b.onclick = run; return b; };
-  const show = (...rows) => {
-    box.replaceChildren(...rows); box.hidden = false; box.scrollTop = 0;
+const row = (name, text, run) => { const b = el('button'), i = el('i'); b.setAttribute('role', 'menuitem'); icon(i, name); b.append(i.firstChild, el('span', '', text)); b.onclick = run; return b; };
+function popup(x, y, rows) {
+    const box = $('menu'); box.replaceChildren(...rows); box.hidden = false; box.scrollTop = 0;
     box.style.left = Math.max(8, Math.min(x, innerWidth - box.offsetWidth - 8)) + 'px'; box.style.top = Math.max(8, Math.min(y, innerHeight - box.offsetHeight - 8)) + 'px';
     box.querySelector('button')?.focus({ preventScroll: true });
-  };
+}
+const choose = (rows, x, y) => popup(x, y, rows.map(r => row(...r)));
+function menu(s, x, y) {
+  const show = (...rows) => popup(x, y, rows);
   const mine = (lists || []).filter(p => p.edit), act = m => () => { closeMenu(); post(m); };
   show(...[s.id !== st.id && row('next1', tr('Play next'), act({ t: 'playNext', id: s.id })),
     row('plus', tr('Add to a playlist'), () => show(...(mine.length ? mine.map(p => row('list', p.name || tr('Untitled'), act({ t: 'addTo', id: s.id, to: p.id, name: p.name }))) : [el('p', '', tr('You don’t have a playlist you can edit.'))]))),
+    row('person', tr('Go to artist'), () => { closeMenu(); toArtist(s.id, x, y); }),
     s.link && row('link', tr('Copy link'), () => { closeMenu(); copy(s.link, tr('Link copied.')); })].filter(Boolean));
 }
+// Page de l'artiste. Plusieurs artistes sur le titre : on demande lequel.
+let wanted = null;
+function toArtist(id, x, y) { wanted = { id, x, y, screen }; post({ t: 'artist', id }); }
+function drawArtist(m) {
+  const w = wanted; if (!w || w.id !== m.id || w.screen !== screen) return;
+  wanted = null;
+  if (m.items.length === 1) openList(m.items[0]); else choose(m.items.map(a => ['person', a.name, () => { closeMenu(); openList(a); }]), w.x, w.y);
+}
+$('artist').onclick = () => { const r = $('artist').getBoundingClientRect(); toArtist(st.id, r.left, r.bottom + 6); };
 // Selon les PC, Windows annonce le clic droit par l'un ou l'autre de ces deux signaux.
 function rightClick(e, song) {
   const open = ev => { ev.preventDefault(); const s = song(), r = e.getBoundingClientRect(); if (s) menu(s, ev.clientX || r.left + 40, ev.clientY || r.top + 30); };
@@ -171,6 +182,7 @@ function drawQueue(m) {
 $('next').onclick = () => { $('quMsg').textContent = ''; go('queue'); askQueue(); };
 $('quBack').onclick = () => go('now');
 
+let from = 'library'; // écran d'où l'on a ouvert la liste
 let trail = []; // artiste ouvert avant un album, pour y revenir
 function songRow(s, pic, click) {
   const b = el('button', 'song'), t = el('span', 'txt'); b.dataset.song = s.id; b.disabled = !s.ok;
@@ -191,7 +203,7 @@ $('q').oninput = () => {
   drawLists();
 };
 function openList(p, back) {
-  if (!back) trail = screen === 'playlist' && open ? [...trail, open] : [];
+  if (!back) { trail = screen === 'playlist' && open ? [...trail, open] : []; if (screen !== 'playlist') from = screen === 'now' || screen === 'queue' ? screen : 'library'; }
   open = p; $('discs').replaceChildren(); if (p.id.startsWith('artist.')) post({ t: 'albums', id: p.id }); $('plName').textContent = p.name || tr('Untitled'); $('tracks').replaceChildren(); $('plMsg').textContent = tr('Loading…');
   $('playlist').querySelector('.scroll').scrollTop = 0; post({ t: 'tracks', id: p.id }); go('playlist');
 }
@@ -210,7 +222,7 @@ $('plShuffle').onclick = () => post({ t: 'play', id: open.id, name: open.name, s
 
 // ---- Navigation ----
 $('lib').onclick = $('nowBack').onclick = () => go('library');
-$('plBack').onclick = () => { const p = trail.pop(); if (p) openList(p, true); else go('library'); };
+$('plBack').onclick = () => { const p = trail.pop(); if (p) openList(p, true); else { go(from); askQueue(); } };
 $('nowFind').onclick = () => { go('library'); $('q').focus(); $('q').select(); };
 $('libBack').onclick = $('miniOpen').onclick = () => go('now');
 document.querySelectorAll('.set').forEach(b => { b.onclick = () => { before = screen; go('settings'); }; });
@@ -324,6 +336,7 @@ window.__on = m => {
       $('links').replaceChildren(...(m.links || []).map((name, n) => { const b = el('button', '', tr(name)); b.onclick = () => post({ t: 'openLink', n }); return b; })); $('keysNote').hidden = !m.keysLater; route(); break;
     case 'open': shown = true; tellDiscord(); B.classList.remove('off'); if (m.settings) { if (!['settings', 'look'].includes(screen)) before = screen; screen = 'settings'; $('settings').querySelector('.scroll').scrollTop = 0; } else if (['settings', 'look'].includes(screen)) screen = home(); route(); break;
     case 'queue': if (screen === 'queue') drawQueue(m); break;
+    case 'artist': drawArtist(m); break;
     case 'done': toast(tr(m.msg).replace('{name}', m.name || '')); break;
     case 'favorited': toast(m.on ? tr('Added to favorites.') : tr('Removed from favorites.')); break;
     case 'hidden': shown = false; closeMenu(); B.classList.add('off'); break;

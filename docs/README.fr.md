@@ -62,6 +62,7 @@
 | Quitter | Clic droit sur l’icône près de l’horloge, puis **Quitter CoverDock** |
 | Voir la suite | Le bouton **À suivre**, sous le lecteur |
 | Lire ensuite, ajouter à une playlist, copier le lien | Clic droit sur un titre |
+| Voir les autres sons d’un artiste | Clique sur son nom, sous le titre |
 | Ajouter aux favoris | L’étoile à côté du titre |
 | Des raccourcis dans toutes les apps et les jeux | Réglages, puis **Raccourcis partout** |
 | Le garder visible en jeu | Réglages, puis **Rester visible en plein écran** (jeu en plein écran fenêtré) |

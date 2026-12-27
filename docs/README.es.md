@@ -62,6 +62,7 @@
 | Salir | Clic derecho en el icono junto al reloj y **Salir de CoverDock** |
 | Ver lo que sigue | El botón **A continuación**, bajo el reproductor |
 | Reproducir después, añadir a una playlist, copiar el enlace | Clic derecho en una canción |
+| Ver más de un artista | Haz clic en su nombre, bajo el título |
 | Añadir a favoritos | La estrella junto al título |
 | Usar atajos en cualquier app o juego | Ajustes, **Atajos en todas partes** |
 | Verlo mientras juegas | Ajustes, **Visible en pantalla completa** (juego en ventana sin bordes) |

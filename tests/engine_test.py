@@ -18,7 +18,7 @@ window.mk={isAuthorized:false,nowPlayingItem:null,nowPlayingItemIndex:-1,playbac
   if(p.includes('/tracks')){ if(window.fails-->0) return no(500); if(q.offset&&window.slow) await new Promise(r=>window.release=r); return ok({data:lib.slice(q.offset,q.offset+q.limit),next:q.offset+q.limit<250?'x':undefined,meta:{total:250}})}
   if(p.endsWith('/77/lyrics')) return ok({data:[{attributes:{ttml:'<tt/>'}}]});
   if(p.includes('lyrics')) return no(p.includes('/88/')?403:404);
-  if(p.endsWith('/songs/77/artists')) return ok({data:[{attributes:{url:'https://music.apple.com/fr/artist/x/5'}}]}); if(p.endsWith('/artists')) return no(404);
+  if(p.endsWith('/songs/77/artists')) return ok({data:[{id:'5',attributes:{name:'X',url:'https://music.apple.com/fr/artist/x/5'}},{id:'6',attributes:{name:'Y'}}]}); if(p.endsWith('/artists')) return no(404);
   if(p.endsWith('/view/top-songs')) return ok({data:T(3)}); if(p.includes('/view/')) return ok({data:[{id:'5',attributes:{name:'Disque'}}]});
   return ok({results:{songs:{data:[{id:'77',attributes:{name:'S',artistName:'X Y',playParams:{}}},{id:'78',attributes:{name:'S2',playParams:{}}}]},artists:{data:[{id:'9',attributes:{name:'Artiste'}}]}}})}},
  async setQueue(q){mk.calls.push(['setQueue',q.items.length,q.startWith]); mk.queue.items=[...q.items]; mk.nowPlayingItemIndex=q.startWith; mk.nowPlayingItem=q.items[q.startWith]},
@@ -81,6 +81,8 @@ def main():
         cmd(t='search', n=5, q='x'); cmd(t='addTo', id='77', to='p.2', name='Été'); assert '{"id":"77","type":"songs"}' in ev('put')[1][1]
         cmd(t='playSong', id='77'); assert ev('mk.nowPlayingItem.id') == '77' and ev('mk.queue.items.length') == 2
         assert last('state')['link'] == 'https://music.apple.com/fr/song/77'; assert last('state')['artistLink'] == 'https://music.apple.com/fr/artist/x/5'; cmd(t='lyrics'); assert last('lyrics') == dict(t='lyrics', id='77', ttml='<tt/>')
+        cmd(t='artist', id='77'); assert [x['id'] for x in last('artist')['items']] == ['artist.5', 'artist.6'] and last('artist')['id'] == '77'
+        cmd(t='artist', id='i.7'); print('artiste sans fiche :', last('artist')['id'], last('error'))
         # Favoris : lu, retiré, remis, refusé par Apple, réponse vide.
         assert last('state')['fav'] is True
         cmd(t='favorite', id='77', on=False); assert last('state')['fav'] is False and last('favorited')['on'] is False and not ev("rated.has('77')")
