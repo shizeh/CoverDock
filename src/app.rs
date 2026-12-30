@@ -7,6 +7,7 @@ use crate::{
     lang::Lang,
     route::{from_engine, from_ui, Action, FromEngine, Ui},
     settings::{Settings, Theme},
+    share,
     tray::{self, Tray},
     update,
     win::{self, Seen},
@@ -38,7 +39,7 @@ use wry::{
 
 const SITE: &str = "https://music.apple.com/";
 const UI_HOST: &str = "coverdock.localhost";
-const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https:";
+const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:";
 const TICK: Duration = Duration::from_millis(150);
 /// Thème de Windows et démarrage auto : relus de temps en temps, ils changent rarement.
 const RECHECK: Duration = Duration::from_secs(2);
@@ -48,7 +49,7 @@ const PATIENCE: Duration = Duration::from_secs(20);
 const MINI: f64 = 40.0;
 /// Affichés dans les réglages.
 const AUTHOR: &str = "Baptiste Shizeh";
-const LINKS: &[(&str, &str)] = &[("Website", "https://shizeh.com"), ("GitHub", "https://github.com/shizeh")];
+const LINKS: &[(&str, &str)] = &[("Website", "https://shizeh.com"), ("GitHub", "https://github.com/shizeh/CoverDock")];
 /// Numéro de l'app Discord du projet. Vide : chacun met le sien dans les réglages.
 const DISCORD_ID: &str = "1586608221789880404";
 const BAR_GAP: f64 = 4.0;
@@ -62,6 +63,8 @@ enum Msg {
     Key(Said),
     /// Version plus récente disponible.
     Newer(String),
+    /// Pochette d'une image à partager, prête pour le panneau.
+    Art(Value),
 }
 enum Later {
     ClearData,
@@ -97,6 +100,7 @@ struct App {
     keys_taken: String,
     check_updates: Arc<AtomicBool>,
     newer: String,
+    proxy: EventLoopProxy<Msg>,
     log: Vec<String>,
     discord: Sender<Want>,
     /// « on », « closed », « refused » ou « ».
@@ -113,6 +117,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let Some(single) = win::Single::new() else { return Ok(()) };
     let dir = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("CoverDock");
     win::from_old_name(&dir);
+    win::follow_autostart();
     std::fs::create_dir_all(&dir)?;
     #[cfg(embed_loader)]
     win::load_webview2(&dir)?;
@@ -170,7 +175,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         std::thread::sleep(Duration::from_secs(45));
         loop {
             if allowed.load(Ordering::Relaxed) {
-                if let Some(v) = win::https_get(update::HOST, update::PATH).and_then(|a| update::newer(&a, env!("CARGO_PKG_VERSION"))) {
+                if let Some(v) = win::https_get(update::HOST, update::PATH).and_then(|a| update::newer(&String::from_utf8_lossy(&a), env!("CARGO_PKG_VERSION"))) {
                     let _ = proxy.send_event(Msg::Newer(v));
                 }
             }
@@ -184,7 +189,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         settings, path, dirty: None, look: Value::Null,
         status: json!({ "t": "status", "s": "loading" }),
         cache: [None, None],
-        open: false, had_focus: false, closed_at: None, grab: None, held: None, busy: icons::watch(), floating: Cell::new(false), keys, keys_taken: String::new(), check_updates, newer: String::new(), log: vec![],
+        open: false, had_focus: false, closed_at: None, grab: None, held: None, busy: icons::watch(), floating: Cell::new(false), keys, keys_taken: String::new(), check_updates, newer: String::new(), proxy: events.create_proxy(), log: vec![],
         heard: false, asked_at: Instant::now(), later: vec![], single,
         ticked: None, checked: Instant::now(),
     };
@@ -194,6 +199,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Fermé, le panneau ne dessine rien.
     let _ = app.panel.set_visible(false);
     let mut tray = tray::show(app.settings.night_logo, lang, send.clone()).ok();
+    let mut tray_asked = Instant::now();
     let mut night = app.settings.night_logo;
     app.tick();
     events.run(move |event, _, flow| {
@@ -217,6 +223,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 app.refresh_config();
             }
             Event::UserEvent(Msg::Key(Said::Pressed(k))) => app.key(k),
+            Event::UserEvent(Msg::Art(m)) => app.tell_panel(&m),
             Event::UserEvent(Msg::Newer(v)) => {
                 app.newer = v;
                 app.refresh_config();
@@ -247,6 +254,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             drop(tray.take());
             tray = tray::show(night, lang, send.clone()).ok();
         }
+        // Au démarrage de Windows, la zone près de l'horloge peut ne pas être prête : on réessaie.
+        if tray.is_none() && tray_asked.elapsed() > Duration::from_secs(3) {
+            tray_asked = Instant::now();
+            tray = tray::show(night, lang, send.clone()).ok();
+        }
         if quit {
             // Retirée avant de partir, sinon elle resterait là jusqu'au passage de la souris.
             drop(tray.take());
@@ -254,6 +266,14 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         *flow = if quit { ControlFlow::Exit } else { ControlFlow::WaitUntil(Instant::now() + TICK) };
     })
+}
+
+/// Dans Images\CoverDock, sans jamais écraser une image déjà là.
+fn save_picture(png: &[u8], name: &str) -> Option<()> {
+    let dir = win::pictures()?.join("CoverDock");
+    std::fs::create_dir_all(&dir).ok()?;
+    let path = (1..1000).map(|n| dir.join(if n == 1 { format!("{name}.png") } else { format!("{name} {n}.png") })).find(|p| !p.exists())?;
+    std::fs::write(path, png).ok()
 }
 
 fn apple(url: &str) -> bool {
@@ -359,7 +379,7 @@ impl App {
         };
         json!({ "t": "config", "view": s.view, "theme": s.theme, "lang": s.lang, "dark": dark, "taskbarLight": win::light(true),
             "mediaKeys": s.media_keys, "solo": s.solo, "float": s.float, "floating": self.floating.get(), "shortcuts": s.shortcuts, "keysTaken": self.keys_taken, "updates": s.updates, "newer": if s.updates { self.newer.as_str() } else { "" }, "nightLogo": s.night_logo, "version": env!("CARGO_PKG_VERSION"), "author": AUTHOR, "links": LINKS.iter().map(|l| l.0).collect::<Vec<_>>(), "look": s.look,
-            "discord": s.discord, "discordTold": s.discord_told, "discordId": s.discord_id, "discordAsk": DISCORD_ID.is_empty(), "discordSays": if s.discord { self.discord_says } else { "" }, "keysLater": s.media_keys != self.keys_at_start, "autostart": win::autostart() })
+            "discord": s.discord, "discordTold": s.discord_told, "discordId": s.discord_id, "discordAsk": DISCORD_ID.is_empty(), "discordSays": if s.discord { self.discord_says } else { "" }, "keysLater": s.media_keys != self.keys_at_start, "autostart": win::autostart(), "askStartup": win::ask_autostart(s.startup_declined) })
     }
     fn refresh_config(&mut self) {
         let c = self.config();
@@ -464,6 +484,25 @@ impl App {
                 self.check_updates.store(on, Ordering::Relaxed);
             }
             Ui::GetUpdate => win::open_url(update::PAGE),
+            Ui::CardArt { url } => {
+                let proxy = self.proxy.clone();
+                std::thread::spawn(move || {
+                    let data = share::artwork(&url).and_then(|(host, path)| win::https_get(host, path)).map(|b| {
+                        let kind = if b.starts_with(b"\x89PNG") { "png" } else { "jpeg" };
+                        format!("data:image/{kind};base64,{}", share::encode(&b))
+                    });
+                    let _ = proxy.send_event(Msg::Art(json!({ "t": "cardArt", "url": url, "data": data })));
+                });
+            }
+            Ui::SaveCard { data, name } => {
+                let done = share::png(&data).is_some_and(|png| save_picture(&png, &share::file_name(&name)).is_some());
+                self.tell_panel(&if done { json!({ "t": "done", "msg": "Saved in Pictures > CoverDock." }) } else { json!({ "t": "error", "msg": "Couldn’t save the image." }) });
+            }
+            Ui::PostCard { name, artist, link } => {
+                win::open_url(&share::post_url(&name, &artist, &link));
+                // Le panneau se ferme quand le navigateur s'ouvre : la barre rappelle le geste.
+                self.tell_bar(&json!({ "t": "paste" }));
+            }
             Ui::SetLook { v } => self.settings.look = v.clean(),
             Ui::DiscordTold => {
                 self.settings.discord_told = true;
@@ -484,12 +523,13 @@ impl App {
                 }
             }
             Ui::CopyLog => {
-                let head = format!("CoverDock {} · view {:?}", env!("CARGO_PKG_VERSION"), self.settings.view);
+                let head = format!("CoverDock {} · view {:?} · startup {}", env!("CARGO_PKG_VERSION"), self.settings.view, win::autostart_state());
                 self.tell_panel(&json!({ "t": "log", "text": format!("{head}\n{}", self.log.join("\n")) }));
             }
             Ui::SetAutostart { on } => {
+                self.settings.startup_declined = !on;
                 if !win::set_autostart(on) {
-                    self.tell_panel(&json!({ "t": "error", "msg": "Windows blocked this setting." }));
+                    self.tell_panel(&json!({ "t": "error", "msg": "CoverDock is turned off in Task Manager > Startup apps." }));
                     self.look = Value::Null;
                 }
             }

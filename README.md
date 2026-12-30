@@ -29,7 +29,7 @@
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/step-3.jpg" alt=""><br><b>3.</b> Click CoverDock on the taskbar, then <b>Sign in</b>. You sign in on Apple’s own page.</td>
-<td width="50%" valign="top"><img src="docs/step-4.jpg" alt=""><br><b>4.</b> Pick a playlist and press play. That’s it.</td>
+<td width="50%" valign="top"><img src="docs/step-4.jpg" alt=""><br><b>4.</b> Pick a playlist and press play. CoverDock also asks if you want it to start with Windows.</td>
 </tr>
 </table>
 
@@ -38,11 +38,15 @@
 <table>
 <tr>
 <td width="50%" valign="top"><img src="docs/taskbar.jpg" alt=""><h3>Always there, never in the way</h3>Cover, song and artist on the taskbar. Hover for the controls, scroll to change the volume, drag to move it.</td>
-<td width="50%" valign="top"><img src="docs/playlists.jpg" alt=""><h3>Your playlists, one click away</h3>Open the panel, pick a song, and close it by clicking anywhere else.</td>
+<td width="50%" valign="top"><img src="docs/home.jpg" alt=""><h3>A home for your music</h3>Your playlists, recent plays, artist radios and Apple’s picks for you, in one small panel.</td>
 </tr>
 <tr>
+<td width="50%" valign="top"><img src="docs/replay.jpg" alt=""><h3>Your Replay playlists</h3>Every year you have, plus All Time, next to your profile.</td>
 <td width="50%" valign="top"><img src="docs/lyrics.jpg" alt=""><h3>Lyrics that keep up</h3>Synced with the music. Click a line to jump to it.</td>
-<td width="50%" valign="top"><img src="docs/search.jpg" alt=""><h3>Search all of Apple Music</h3>Songs, artists and albums, from the same small panel.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/card.jpg" alt=""><h3>Lyrics as an image</h3>Pick a few lines and get a card with the cover, ready to paste in a post.</td>
+<td width="50%" valign="top"><img src="docs/search.jpg" alt=""><h3>Search all of Apple Music</h3>Songs, artists and albums. Open an artist to see their top songs and albums.</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/customize.jpg" alt=""><h3>Make it yours</h3>Colors, background, size, buttons, two views and two logos. In English, French or Spanish.</td>
@@ -50,23 +54,69 @@
 </tr>
 </table>
 
-## Handy to know
+## How to
+
+### On the taskbar
 
 | You want to | Do this |
 | --- | --- |
-| Open or close the panel | Click CoverDock on the taskbar |
-| Move it | Drag it along the taskbar |
+| Open or close the panel | Click CoverDock |
 | Change the volume | Scroll on it |
-| Copy the song’s link | Hover the cover, or press **Ctrl+C** in the panel |
+| Move it | Drag it along the taskbar |
 | Open settings | Right-click it |
 | Quit | Right-click the icon near the clock, then **Quit CoverDock** |
-| See what plays next | The **Up next** button, under the player |
-| Play next, add to a playlist, copy a link | Right-click a song |
-| See more from an artist | Click their name under the title |
+
+### In the player
+
+| You want to | Do this |
+| --- | --- |
+| Open the song’s album | Click the song’s title |
+| Open the artist | Click their name |
+| Go back to the playlist or album playing | Click its name at the top |
 | Add to your favorites | The star next to the title |
-| Use shortcuts in any app or game | Settings, then **Shortcuts everywhere** |
-| Keep it visible over games | Settings, then **Stay visible in fullscreen** (borderless mode) |
-| Turn off the Discord status | Settings, then **Show the current song** |
+| Play next, add to a playlist, open the album or artist | The **•••** button, or right-click any song |
+| Copy the song’s link | Hover the cover, or press **Ctrl+C** |
+| See what plays next | The **Up next** button, under the player |
+
+### Around your music
+
+| You want to | Do this |
+| --- | --- |
+| Open Home | The house button, under the player |
+| See all your playlists | From Home, click **Your playlists** |
+| See your profile and every Replay | From Home, click your picture at the top |
+| Start an artist radio | Click a cover with a ▶ on Home |
+| Scroll a row of covers | Drag it with the mouse |
+| Share lyrics as an image | Open the lyrics, then **Share lyrics** |
+
+### In the settings
+
+| You want to | Do this |
+| --- | --- |
+| Start with Windows | **Start with Windows** |
+| Keep it visible over games | **Stay visible in fullscreen** (borderless mode) |
+| Show only the cover | **Cover only on the taskbar** |
+| Change colors, size and buttons | **Customize colors and taskbar** |
+| Turn off the Discord status | **Show the current song** |
+## Shortcuts
+
+Everywhere, once **Shortcuts everywhere** is on in the settings:
+
+| Shortcut | What it does |
+| --- | --- |
+| **Ctrl+Alt+↑** | Open or close the panel |
+| **Ctrl+Alt+P** | Play or pause |
+| **Ctrl+Alt+→** | Next song |
+| **Ctrl+Alt+←** | Previous song |
+| **Ctrl+Alt+↓** | Add to or remove from favorites |
+
+In the panel:
+
+| Shortcut | What it does |
+| --- | --- |
+| **Space** | Play or pause |
+| **Ctrl+C** | Copy the song’s link |
+| **Esc** | Go back, then close the panel |
 
 ## Good to know
 
@@ -74,6 +124,66 @@
 - **Privacy.** CoverDock never reads your password and has no tracking. Your sign-in and settings stay on your PC, in `%LOCALAPPDATA%\CoverDock`. It talks to Apple, to the Discord app on your PC if it’s open, and to GitHub once a day to check for a new version (you can turn that off).
 - **Discord status** is on by default. Anyone who can see your status can see your song. CoverDock tells you the first time, before anything is shared.
 - **Something wrong?** Go to Settings, click **Copy diagnostics**, and paste it in an [issue](../../issues). It holds times and error codes, not your songs or account.
+
+## Questions
+
+<details>
+<summary><b>Do I need the Apple Music app?</b></summary>
+
+No. You only need an Apple Music subscription and CoverDock.
+
+</details>
+
+<details>
+<summary><b>Why does Windows or my antivirus warn me?</b></summary>
+
+CoverDock isn’t signed, because a certificate costs money every year. Windows doesn’t know the file yet, so it warns you. Antivirus tools can also flag a new version by mistake.
+
+If yours blocks CoverDock, don’t force it. Tell me in an [issue](../../issues) with the name of the alert. The code is all here, so you can also read it and build the app yourself.
+
+</details>
+
+<details>
+<summary><b>How do I update?</b></summary>
+
+CoverDock tells you when a new version is out. Quit it, replace `CoverDock.exe` with the new file, and open it. You stay signed in.
+
+</details>
+
+<details>
+<summary><b>It doesn’t start with Windows</b></summary>
+
+Open the settings and check **Start with Windows**. Keep `CoverDock.exe` in a folder you won’t empty: if you delete or move it, Windows can’t find it. After moving it, open it once. Windows can also take a minute or two to start apps.
+
+</details>
+
+<details>
+<summary><b>Can I hear Lossless or Dolby Atmos?</b></summary>
+
+No. The sound is the same as on Apple’s web player, which offers neither.
+
+</details>
+
+<details>
+<summary><b>Why does it use a few hundred MB of memory?</b></summary>
+
+It runs Apple’s web player in the background, like a browser tab. That’s what plays the music.
+
+</details>
+
+<details>
+<summary><b>Does it work with Spotify, or on a Mac?</b></summary>
+
+No, only Apple Music on Windows 10 and 11.
+
+</details>
+
+<details>
+<summary><b>How do I remove it?</b></summary>
+
+Turn off **Start with Windows**, click **Sign out**, then quit. Delete `CoverDock.exe` and the folder `%LOCALAPPDATA%\CoverDock`. Nothing else is left behind, except images you saved in **Pictures > CoverDock**.
+
+</details>
 
 <details>
 <summary><b>Build it yourself</b></summary>

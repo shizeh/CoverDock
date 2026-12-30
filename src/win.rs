@@ -1,10 +1,13 @@
 //! Tout ce qui parle directement à Windows.
-use crate::geom::{covers, Rect};
+use crate::{
+    geom::{covers, Rect},
+    startup,
+};
 use std::{ffi::c_void, ptr::null};
 use windows_sys::{
     core::w,
     Win32::{
-        Foundation::{GetLastError, ERROR_ALREADY_EXISTS, ERROR_SUCCESS, HANDLE, HWND, POINT, RECT, WAIT_OBJECT_0},
+        Foundation::{GetLastError, ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, HANDLE, HWND, POINT, RECT, WAIT_OBJECT_0},
         Graphics::{
             Dwm::{DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND},
             Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTOPRIMARY},
@@ -168,17 +171,59 @@ pub fn light(taskbar: bool) -> bool {
 }
 
 const RUN: windows_sys::core::PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+/// L'interrupteur du Gestionnaire des tâches, onglet Démarrage.
+const APPROVED: windows_sys::core::PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run");
+
+/// Ce que Windows lancera à l'ouverture de session, s'il y a quelque chose.
+fn startup_line() -> Option<String> {
+    let mut text = [0u16; 2048];
+    let mut size = size_of_val(&text) as u32;
+    let ok = unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN, w!("CoverDock"), RRF_RT_REG_SZ, std::ptr::null_mut(), text.as_mut_ptr().cast(), &mut size) };
+    (ok == ERROR_SUCCESS).then(|| String::from_utf16_lossy(&text[..text.iter().position(|c| *c == 0).unwrap_or(text.len())]))
+}
+fn startup_switched_off() -> bool {
+    let mut b = [0u8; 64];
+    let mut size = b.len() as u32;
+    let ok = unsafe { RegGetValueW(HKEY_CURRENT_USER, APPROVED, w!("CoverDock"), RRF_RT_REG_BINARY, std::ptr::null_mut(), b.as_mut_ptr().cast(), &mut size) };
+    ok == ERROR_SUCCESS && startup::switched_off(&b[..(size as usize).min(b.len())])
+}
+/// Vrai seulement si Windows va vraiment lancer l'app : le fichier existe et rien ne l'en empêche.
 pub fn autostart() -> bool {
-    unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN, w!("CoverDock"), RRF_RT_REG_SZ, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) == ERROR_SUCCESS }
+    startup_line().is_some_and(|l| startup::program(&l).is_file()) && !startup_switched_off()
+}
+/// Au lancement : si l'app a changé de place depuis l'activation, Windows suit.
+pub fn follow_autostart() {
+    if let (Some(line), Ok(exe)) = (startup_line(), std::env::current_exe()) {
+        if startup::should_follow(&line, &exe, &std::env::temp_dir()) {
+            write_startup(&exe);
+        }
+    }
+}
+pub fn ask_autostart(declined: bool) -> bool {
+    !startup_switched_off() && std::env::current_exe().is_ok_and(|exe| startup::should_ask(startup_line().as_deref(), declined, &exe, &std::env::temp_dir()))
+}
+/// Pour le diagnostic, sans le chemin : il contient le nom de la personne.
+pub fn autostart_state() -> &'static str {
+    match startup_line() {
+        None => "off",
+        Some(l) if !startup::program(&l).is_file() => "file missing",
+        Some(_) if startup_switched_off() => "disabled in Task Manager",
+        Some(_) => "on",
+    }
+}
+fn write_startup(exe: &std::path::Path) -> bool {
+    let v = wide(&format!("\"{}\"", exe.display()));
+    unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, RUN, w!("CoverDock"), REG_SZ, v.as_ptr().cast(), (v.len() * 2) as u32) == ERROR_SUCCESS }
 }
 pub fn set_autostart(on: bool) -> bool {
     unsafe {
         if !on {
-            return RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, w!("CoverDock")) == ERROR_SUCCESS;
+            // Déjà absente : c'est bien ce qui était demandé.
+            return matches!(RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, w!("CoverDock")), ERROR_SUCCESS | ERROR_FILE_NOT_FOUND);
         }
         let Ok(exe) = std::env::current_exe() else { return false };
-        let v = wide(&format!("\"{}\"", exe.display()));
-        RegSetKeyValueW(HKEY_CURRENT_USER, RUN, w!("CoverDock"), REG_SZ, v.as_ptr().cast(), (v.len() * 2) as u32) == ERROR_SUCCESS
+        // Coupée dans le Gestionnaire des tâches : c'est à la personne de la remettre, pas à nous.
+        write_startup(&exe) && !startup_switched_off()
     }
 }
 
@@ -239,8 +284,20 @@ impl Single {
 
 pub const NONE: HWND = std::ptr::null_mut();
 
-/// Lit une petite page en HTTPS. Rien en cas de problème : on réessaiera un autre jour.
-pub fn https_get(host: &str, path: &str) -> Option<String> {
+/// Le dossier Images de la personne.
+pub fn pictures() -> Option<std::path::PathBuf> {
+    use windows_sys::Win32::{System::Com::CoTaskMemFree, UI::Shell::{FOLDERID_Pictures, SHGetKnownFolderPath}};
+    let mut p = std::ptr::null_mut();
+    unsafe {
+        let ok = SHGetKnownFolderPath(&FOLDERID_Pictures, 0, std::ptr::null_mut(), &mut p) == 0;
+        let path = (ok && !p.is_null()).then(|| String::from_utf16_lossy(std::slice::from_raw_parts(p, (0..).take_while(|i| *p.add(*i) != 0).count())).into());
+        CoTaskMemFree(p.cast());
+        path
+    }
+}
+
+/// Lit une petite page en HTTPS. Rien en cas de problème.
+pub fn https_get(host: &str, path: &str) -> Option<Vec<u8>> {
     use windows_sys::Win32::Networking::WinHttp::*;
     struct Handle(*mut c_void);
     impl Drop for Handle {
@@ -270,10 +327,10 @@ pub fn https_get(host: &str, path: &str) -> Option<String> {
                 return None;
             }
             if n == 0 {
-                return String::from_utf8(out).ok();
+                return Some(out);
             }
             out.extend_from_slice(&part[..n as usize]);
-            if out.len() > 1 << 20 {
+            if out.len() > 4 << 20 {
                 return None;
             }
         }

@@ -30,6 +30,10 @@ pub enum Ui {
     SetUpdates { on: bool },
     /// Ouvre la page de téléchargement de CoverDock.
     GetUpdate,
+    /// Paroles en image : la pochette, l'enregistrement, la page de X.
+    CardArt { url: String },
+    SaveCard { data: String, name: String },
+    PostCard { name: String, artist: String, link: String },
     SetLogo { night: bool },
     CopyLog,
     /// Ouvre un des liens de l'auteur, par son rang : la page n'envoie jamais d'adresse.
@@ -46,7 +50,7 @@ pub enum Action {
     Engine(Value),
 }
 
-const ENGINE: [&str; 20] = ["artist", "queue", "jump", "playNext", "addTo", "favorite", "toggle", "next", "prev", "seek", "volume", "shuffle", "repeat", "playlists", "tracks", "search", "play", "playSong", "lyrics", "albums"];
+const ENGINE: [&str; 22] = ["me", "album", "artist", "queue", "jump", "playNext", "addTo", "favorite", "toggle", "next", "prev", "seek", "volume", "shuffle", "repeat", "playlists", "tracks", "search", "play", "playSong", "lyrics", "albums"];
 
 pub fn from_ui(body: &str) -> Option<Action> {
     let v: Value = serde_json::from_str(body).ok()?;
@@ -73,7 +77,7 @@ pub fn from_engine(body: &str) -> Option<FromEngine> {
         "status" => FromEngine::Status(v),
         "last" => FromEngine::Last(serde_json::from_value(v.get_mut("playlist")?.take()).ok()?),
         "log" => FromEngine::Log(v.get("m")?.as_str()?.chars().take(200).collect()),
-        "state" | "playlists" | "tracks" | "found" | "error" | "lyrics" | "albums" | "queue" | "artist" | "done" | "favorited" => FromEngine::Show(v),
+        "state" | "playlists" | "tracks" | "found" | "error" | "lyrics" | "albums" | "queue" | "artist" | "album" | "me" | "done" | "favorited" => FromEngine::Show(v),
         _ => return None,
     })
 }

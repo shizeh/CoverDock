@@ -29,7 +29,7 @@
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="step-3.jpg" alt=""><br><b>3.</b> Clique sur CoverDock dans la barre, puis sur <b>Sign in</b> (se connecter). La connexion se fait sur la page d’Apple.</td>
-<td width="50%" valign="top"><img src="step-4.jpg" alt=""><br><b>4.</b> Choisis une playlist et lance la lecture. C’est tout. Pour passer en français : <b>Settings > Language</b>.</td>
+<td width="50%" valign="top"><img src="step-4.jpg" alt=""><br><b>4.</b> Choisis une playlist et lance la lecture. CoverDock te demande aussi si tu veux le lancer avec Windows. Pour passer en français : <b>Settings > Language</b>.</td>
 </tr>
 </table>
 
@@ -38,11 +38,15 @@
 <table>
 <tr>
 <td width="50%" valign="top"><img src="taskbar.jpg" alt=""><h3>Toujours là, jamais dans le chemin</h3>Pochette, titre et artiste dans la barre. Survole pour les boutons, molette pour le volume, glisse pour le déplacer.</td>
-<td width="50%" valign="top"><img src="playlists.jpg" alt=""><h3>Tes playlists en un clic</h3>Ouvre le panneau, choisis un son, et ferme-le en cliquant ailleurs.</td>
+<td width="50%" valign="top"><img src="home.jpg" alt=""><h3>Un accueil pour ta musique</h3>Tes playlists, tes écoutes récentes, les radios d’artistes et les choix d’Apple pour toi, dans un petit panneau.</td>
 </tr>
 <tr>
+<td width="50%" valign="top"><img src="replay.jpg" alt=""><h3>Tes playlists Replay</h3>Toutes tes années, plus la All Time, à côté de ton profil.</td>
 <td width="50%" valign="top"><img src="lyrics.jpg" alt=""><h3>Des paroles qui suivent</h3>Synchronisées avec la musique. Clique sur une ligne pour y aller.</td>
-<td width="50%" valign="top"><img src="search.jpg" alt=""><h3>Tout Apple Music en recherche</h3>Titres, artistes et albums, depuis le même petit panneau.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="card.jpg" alt=""><h3>Les paroles en image</h3>Choisis quelques lignes : tu as une carte avec la pochette, prête à coller dans un post.</td>
+<td width="50%" valign="top"><img src="search.jpg" alt=""><h3>Tout Apple Music en recherche</h3>Titres, artistes et albums. Ouvre un artiste pour voir ses meilleurs titres et ses albums.</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="customize.jpg" alt=""><h3>À ton goût</h3>Couleurs, fond, taille, boutons, deux affichages et deux logos. En anglais, français ou espagnol.</td>
@@ -50,23 +54,69 @@
 </tr>
 </table>
 
-## Les gestes utiles
+## Comment faire
+
+### Dans la barre des tâches
 
 | Tu veux | Fais ça |
 | --- | --- |
-| Ouvrir ou fermer le panneau | Clique sur CoverDock dans la barre |
-| Le déplacer | Glisse-le le long de la barre |
+| Ouvrir ou fermer le panneau | Clique sur CoverDock |
 | Changer le volume | Molette de la souris dessus |
-| Copier le lien du titre | Survole la pochette, ou **Ctrl+C** dans le panneau |
+| Le déplacer | Glisse-le le long de la barre |
 | Ouvrir les réglages | Clic droit dessus |
 | Quitter | Clic droit sur l’icône près de l’horloge, puis **Quitter CoverDock** |
-| Voir la suite | Le bouton **À suivre**, sous le lecteur |
-| Lire ensuite, ajouter à une playlist, copier le lien | Clic droit sur un titre |
-| Voir les autres sons d’un artiste | Clique sur son nom, sous le titre |
+
+### Dans le lecteur
+
+| Tu veux | Fais ça |
+| --- | --- |
+| Ouvrir l’album du son | Clique sur le titre du son |
+| Ouvrir l’artiste | Clique sur son nom |
+| Revenir à la playlist ou à l’album en cours | Clique sur son nom, tout en haut |
 | Ajouter aux favoris | L’étoile à côté du titre |
-| Des raccourcis dans toutes les apps et les jeux | Réglages, puis **Raccourcis partout** |
-| Le garder visible en jeu | Réglages, puis **Rester visible en plein écran** (jeu en plein écran fenêtré) |
-| Couper le statut Discord | Réglages, puis **Afficher le titre en cours** |
+| Lire ensuite, ajouter à une playlist, voir l’album ou l’artiste | Le bouton **•••**, ou clic droit sur un son |
+| Copier le lien du son | Survole la pochette, ou **Ctrl+C** |
+| Voir la suite | Le bouton **À suivre**, sous le lecteur |
+
+### Dans ta musique
+
+| Tu veux | Fais ça |
+| --- | --- |
+| Ouvrir l’accueil | La petite maison, sous le lecteur |
+| Voir toutes tes playlists | Depuis l’accueil, clique sur **Tes playlists** |
+| Voir ton profil et tous tes Replay | Depuis l’accueil, clique sur ta photo en haut |
+| Lancer une radio d’artiste | Clique sur une pochette avec ▶ dans l’accueil |
+| Faire défiler une rangée de pochettes | Glisse-la à la souris |
+| Partager des paroles en image | Ouvre les paroles, puis **Partager les paroles** |
+
+### Dans les réglages
+
+| Tu veux | Fais ça |
+| --- | --- |
+| Le lancer avec Windows | **Lancer au démarrage** |
+| Le garder visible en jeu | **Rester visible en plein écran** (jeu en plein écran fenêtré) |
+| N’afficher que la pochette | **Pochette seule dans la barre** |
+| Changer les couleurs, la taille et les boutons | **Personnaliser les couleurs et la barre** |
+| Couper le statut Discord | **Afficher le titre en cours** |
+## Raccourcis
+
+Partout, une fois **Raccourcis partout** activé dans les réglages :
+
+| Raccourci | Effet |
+| --- | --- |
+| **Ctrl+Alt+↑** | Ouvrir ou fermer le panneau |
+| **Ctrl+Alt+P** | Lecture ou pause |
+| **Ctrl+Alt+→** | Titre suivant |
+| **Ctrl+Alt+←** | Titre précédent |
+| **Ctrl+Alt+↓** | Ajouter aux favoris ou retirer |
+
+Dans le panneau :
+
+| Raccourci | Effet |
+| --- | --- |
+| **Espace** | Lecture ou pause |
+| **Ctrl+C** | Copier le lien du son |
+| **Échap** | Revenir en arrière, puis fermer le panneau |
 
 ## Bon à savoir
 
@@ -74,6 +124,66 @@
 - **Vie privée.** CoverDock ne lit jamais ton mot de passe et ne te suit pas. Ta connexion et tes réglages restent sur ton PC, dans `%LOCALAPPDATA%\CoverDock`. Il parle à Apple, à l’app Discord de ton PC si elle est ouverte, et à GitHub une fois par jour pour savoir si une nouvelle version existe (ça se coupe dans les réglages).
 - **Le statut Discord** est activé par défaut. Tous ceux qui voient ton statut voient ton son. CoverDock te prévient la première fois, avant de partager quoi que ce soit.
 - **Un souci ?** Réglages, **Copier le diagnostic**, puis colle-le dans une [issue](../../../issues). Il contient des heures et des codes d’erreur, pas tes titres ni ton compte.
+
+## Questions
+
+<details>
+<summary><b>Il faut l’app Apple Music ?</b></summary>
+
+Non. Il te faut juste un abonnement Apple Music et CoverDock.
+
+</details>
+
+<details>
+<summary><b>Pourquoi Windows ou mon antivirus m’avertit ?</b></summary>
+
+CoverDock n’est pas signé, car un certificat se paie chaque année. Windows ne connaît pas encore le fichier, donc il prévient. Un antivirus peut aussi se tromper sur une nouvelle version.
+
+Si le tien bloque CoverDock, ne force pas. Dis-le-moi dans une [issue](../../../issues) avec le nom de l’alerte. Tout le code est ici : tu peux aussi le lire et compiler l’app toi-même.
+
+</details>
+
+<details>
+<summary><b>Comment mettre à jour ?</b></summary>
+
+CoverDock te prévient quand une version sort. Quitte-le, remplace `CoverDock.exe` par le nouveau fichier, et ouvre-le. Tu restes connecté.
+
+</details>
+
+<details>
+<summary><b>Il ne se lance pas avec Windows</b></summary>
+
+Ouvre les réglages et vérifie **Lancer au démarrage**. Garde `CoverDock.exe` dans un dossier que tu ne vides pas : si tu le supprimes ou le déplaces, Windows ne le retrouve plus. Après l’avoir déplacé, ouvre-le une fois. Windows peut aussi mettre une minute ou deux à lancer les applications.
+
+</details>
+
+<details>
+<summary><b>Il y a le Lossless ou le Dolby Atmos ?</b></summary>
+
+Non. Le son est celui du lecteur web d’Apple, qui ne propose ni l’un ni l’autre.
+
+</details>
+
+<details>
+<summary><b>Pourquoi quelques centaines de Mo de mémoire ?</b></summary>
+
+Il fait tourner le lecteur web d’Apple en arrière-plan, comme un onglet de navigateur. C’est lui qui joue la musique.
+
+</details>
+
+<details>
+<summary><b>Ça marche avec Spotify, ou sur Mac ?</b></summary>
+
+Non, seulement Apple Music sur Windows 10 et 11.
+
+</details>
+
+<details>
+<summary><b>Comment le supprimer ?</b></summary>
+
+Coupe **Lancer au démarrage**, clique sur **Se déconnecter**, puis quitte. Supprime `CoverDock.exe` et le dossier `%LOCALAPPDATA%\CoverDock`. Il ne reste rien d’autre, à part les images enregistrées dans **Images > CoverDock**.
+
+</details>
 
 ---
 

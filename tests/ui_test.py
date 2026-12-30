@@ -2,10 +2,15 @@
 import base64, pathlib, sys
 from playwright.sync_api import sync_playwright
 ROOT = pathlib.Path(__file__).parent.parent; OUT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else '/tmp')
-CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https:"
+CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:"
 def svg(c1, c2, n): return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><rect width="9" height="9" fill="{c1}"/><circle cx="{3+n%4}" cy="{3+n%3}" r="2.400" fill="{c2}"/><path d="M0 {5+n%3}L9 {7-n%3}V9H0z" fill="{c2}" opacity=".6"/></svg>'
 COL = [('#b8325e','#f0a06b'),('#1f2a63','#c9c4f2'),('#0d6b52','#e7d9a0'),('#7a2e12','#f3c05a'),('#2a5a8c','#bfe3ec'),('#4b2a6b','#e58fb4')]
 FAILS = {}
+def until(pg, js):
+    for _ in range(100):
+        if pg.evaluate(js): return
+        pg.wait_for_timeout(50)
+    raise AssertionError(js)
 def serve(r):
     u = r.request.url
     if 'flaky' in u:
@@ -41,6 +46,15 @@ def main():
         pg.click('#words'); assert sent(pg) == dict(t='lyrics'); on(pg, dict(t='lyrics', id='autre', ttml=WORDS)); assert pg.locator('#lines button').count() == 0
         on(pg, dict(t='lyrics', id='i.1', ttml=WORDS)); assert pg.inner_text('#lines .on') == 'Celle-ci est chantée maintenant'; assert pg.locator('#lines .right').count() == 1; assert pg.locator('#vol').is_visible(); shot(pg, 'paroles')
         pg.locator('#lines button >> nth=1').evaluate('e=>e.click()'); assert sent(pg) == dict(t='seek', s=30.5); assert 'Une ligne' in pg.inner_text('#lines .on')
+        # Paroles en image
+        import base64 as b64
+        pg.click('#quote'); assert sent(pg)['t'] == 'cardArt' and pg.locator('#pick').is_visible(); assert pg.locator('#choices [aria-pressed=true]').count() == 1
+        n = pg.locator('#choices button').count(); pg.evaluate('quote.a=quote.b=0;choice(1)'); assert pg.locator('#choices [aria-pressed=true]').count() == 2; shot(pg, 'choixparoles')
+        on(pg, dict(t='cardArt', url=STATE['img'], data='data:image/svg+xml;base64,'+b64.b64encode((svg(*COL[0], 0) if isinstance(svg(*COL[0], 0), bytes) else svg(*COL[0], 0).encode())).decode()))
+        pg.click('#pkNext'); until(pg, "document.getElementById('shot').naturalWidth===1080"); pg.wait_for_timeout(400); shot(pg, 'carte')
+        pg.click('#cdSave'); until(pg, "sent.at(-1)?.t==='saveCard'"); d = sent(pg); assert d['data'].startswith('data:image/png;base64,'); open('/tmp/carte-finale.png', 'wb').write(b64.b64decode(d['data'].split(',')[1]))
+        pg.click('#cdPost'); until(pg, "sent.at(-1)?.t==='postCard'"); assert pg.evaluate("navigator.clipboard.read().then(x=>x[0].types)") == ['image/png']
+        pg.keyboard.press('Escape'); assert pg.locator('#pick').is_visible(); pg.keyboard.press('Escape'); assert pg.locator('#lyrics').is_visible()
         on(pg, dict(t='lyrics', id='i.1', ttml='')); assert 'Pas de paroles' in pg.inner_text('#lines')
         on(pg, dict(t='lyrics', id='i.1', ttml=None)); assert 'Impossible' in pg.inner_text('#lines')
         on(pg, {**STATE, 'id': 'i.2', 'loading': True}); assert sent(pg) is None or sent(pg) != dict(t='lyrics'); on(pg, {**STATE, 'id': 'i.2'}); assert sent(pg) == dict(t='lyrics')
@@ -49,15 +63,15 @@ def main():
         import time; on(pg, {**STATE, 'at': int(time.time()*1000) - 5000}); assert pg.inner_text('#pos') == '1:19'
         pg.locator('#seek').evaluate("e=>{e.value=100;e.dispatchEvent(new Event('input'));}"); on(pg, STATE); assert pg.inner_text('#pos') == '1:40'
         pg.locator('#seek').evaluate("e=>e.dispatchEvent(new Event('change'))"); assert sent(pg) == dict(t='seek', s=100)
-        pg.click('#nowFind'); assert pg.evaluate('document.activeElement.id') == 'q'; pg.click('#libBack'); pg.click('#lib'); assert pg.locator('.card').count() == 7; shot(pg, 'A-playlists')
-        pg.fill('#q', 'ete'); assert pg.locator('.card').count() == 1; pg.wait_for_timeout(450); s = sent(pg); assert s['t'] == 'search' and s['q'] == 'ete'
+        pg.click('#nowFind'); assert pg.evaluate('document.activeElement.id') == 'q'; pg.click('#libBack'); pg.click('#lib'); assert pg.locator('.tile:visible').count() == 6 and pg.locator('.card:visible').count() == 0; pg.click('#home .more'); assert pg.locator('.card:visible').count() == 7 and pg.locator('.tile:visible').count() == 0; shot(pg, 'A-playlists')
+        pg.fill('#q', 'ete'); assert pg.locator('.card:visible').count() == 1; pg.wait_for_timeout(450); s = sent(pg); assert s['t'] == 'search' and s['q'] == 'ete'
         on(pg, dict(t='found', n=s['n']-1, items=SONGS)); assert pg.locator('#songs .song').count() == 0
         on(pg, dict(t='found', n=s['n'], items=SONGS[:3], artists=[dict(id='artist.9', name='Léa Morel', img=IMG+'3'), dict(id='artist.8', name='Anton Vire', img=IMG+'4')], albums=[dict(id=f'album.{i}', name='Disque '+str(i), artist='Léa Morel', img=IMG+str(i)) for i in range(5)])); assert pg.locator('#songs .song').count() == 3; shot(pg, 'recherche')
         pg.click('#artists .card >> nth=0'); assert pg.evaluate('sent.slice(-2)') == [dict(t='albums', id='artist.9'), dict(t='tracks', id='artist.9')]
         on(pg, dict(t='albums', id='artist.9', items=[dict(id=f'album.{i}', name='Disque '+str(i), artist='x', img=IMG+str(i)) for i in range(5)])); on(pg, {'t': 'tracks', 'id': 'artist.9', 'from': 0, 'items': SONGS, 'more': False}); shot(pg, 'artiste')
         pg.click('#discs .card >> nth=2'); assert sent(pg) == dict(t='tracks', id='album.2'); pg.click('#plBack'); assert pg.inner_text('#plName') == 'Léa Morel'; pg.click('#plBack')
-        pg.keyboard.press('Escape'); assert pg.locator('.card').count() == 7
-        pg.click('.card >> nth=1'); assert sent(pg) == dict(t='tracks', id='p.1')
+        pg.keyboard.press('Escape'); assert pg.locator('.card:visible').count() == 7
+        pg.keyboard.press('Escape'); assert pg.locator('.tile:visible').count() == 6; pg.click('.tile >> nth=1'); assert sent(pg) == dict(t='tracks', id='p.1')
         T = lambda f, i, m: on(pg, {'t': 'tracks', 'id': 'p.1', 'from': f, 'items': i, 'more': m}); T(0, SONGS[:2], True); T(0, SONGS[:2], True); T(2, SONGS[2:], True); T(6, [], False); assert pg.locator('#tracks .song').count() == 6
         shot(pg, 'titres'); pg.click('#tracks .song >> nth=3'); assert sent(pg) == dict(t='play', id='p.1', name='Nuit blanche', track='i.3')
         on(pg, dict(t='open', settings=True)); shot(pg, 'reglages')
@@ -70,19 +84,42 @@ def main():
         # clic droit, file d'attente, raccourcis, mise à jour
         on(pg, dict(t='playlists', items=[{**p, 'edit': i < 3} for i, p in enumerate(LISTS)])); on(pg, dict(t='open', settings=False)); pg.click('#next'); assert sent(pg) == dict(t='queue')
         on(pg, dict(t='queue', items=[{**x, 'ok': True, 'n': 7 + i, 'link': 'https://music.apple.com/fr/song/1'} for i, x in enumerate(SONGS)])); assert pg.locator('#ahead .song').count() == 6; shot(pg, 'file')
-        pg.click('#ahead .song >> nth=1', button='right'); assert pg.locator('#menu button').count() == 3; pg.keyboard.press('Escape'); assert pg.locator('#menu').is_hidden() and pg.locator('#queue').is_visible()
-        pg.click('#ahead .song >> nth=2', button='right'); assert pg.locator('#menu button').count() == 4; shot(pg, 'menu'); pg.click('#menu button >> nth=0'); assert sent(pg) == dict(t='playNext', id='i.2')
-        pg.hover('#ahead .song >> nth=3'); shot(pg, 'points'); pg.evaluate('sent.length=0'); pg.click('#ahead .song >> nth=3 >> .dots'); assert pg.locator('#menu button').count() == 4 and pg.evaluate('sent.length') == 0; pg.keyboard.press('Escape')
-        pg.locator('#ahead .song >> nth=0').dispatch_event('auxclick', dict(button=2)); assert pg.locator('#menu button').count() == 4; pg.keyboard.press('Escape')
+        pg.click('#ahead .song >> nth=1', button='right'); assert pg.locator('#menu button').count() == 4; pg.keyboard.press('Escape'); assert pg.locator('#menu').is_hidden() and pg.locator('#queue').is_visible()
+        pg.click('#ahead .song >> nth=2', button='right'); assert pg.locator('#menu button').count() == 5; shot(pg, 'menu'); pg.click('#menu button >> nth=0'); assert sent(pg) == dict(t='playNext', id='i.2')
+        pg.hover('#ahead .song >> nth=3'); shot(pg, 'points'); pg.evaluate('sent.length=0'); pg.click('#ahead .song >> nth=3 >> .dots'); assert pg.locator('#menu button').count() == 5 and pg.evaluate('sent.length') == 0; pg.keyboard.press('Escape')
+        pg.locator('#ahead .song >> nth=0').dispatch_event('auxclick', dict(button=2)); assert pg.locator('#menu button').count() == 5; pg.keyboard.press('Escape')
         pg.click('#ahead .song >> nth=5', button='right'); pg.click('#menu button >> nth=1'); assert pg.locator('#menu button').count() == 3 and pg.locator('#menu').text_content().count('Nuit'); shot(pg, 'menu2'); pg.click('#menu button >> nth=1'); assert sent(pg) == dict(t='addTo', id='i.5', to='p.1', name='Nuit blanche'); assert pg.locator('#menu').is_hidden()
         on(pg, dict(t='done', msg='Added to {name}.', name='Nuit blanche')); assert 'Nuit blanche' in pg.locator('#toast').text_content()
         pg.click('#ahead .song >> nth=2'); assert sent(pg) == dict(t='jump', n=9, id='i.2'); on(pg, {**STATE, 'id': 'i.2'}); assert sent(pg) == dict(t='queue'); on(pg, STATE)
         on(pg, {**CFG, 'shortcuts': True, 'keysTaken': '← →', 'updates': True, 'newer': '1.2'}); on(pg, dict(t='open', settings=True)); assert pg.locator('#newer').is_visible() and '1.2' in pg.locator('#newer').text_content(); shot(pg, 'maj'); pg.click('#getNew'); assert sent(pg) == dict(t='getUpdate')
         pg.locator('#hotList').scroll_into_view_if_needed(); assert '← →' in pg.locator('#keysTaken').text_content(); shot(pg, 'touches'); on(pg, CFG); assert pg.locator('#newer').is_hidden(); on(pg, dict(t='playlists', items=LISTS))
-        on(pg, dict(t='open', settings=False)); on(pg, dict(t='playlists', items=[{**p, 'edit': True} for p in LISTS])); pg.click('#more'); shot(pg, 'plus'); assert pg.locator('#menu button').count() == 3; pg.keyboard.press('Escape')
+        on(pg, dict(t='open', settings=False)); on(pg, dict(t='playlists', items=[{**p, 'edit': True} for p in LISTS])); pg.click('#more'); shot(pg, 'plus'); assert pg.locator('#menu button').count() == 4; pg.keyboard.press('Escape')
         # nom de l'artiste : sa page, ou le choix s'ils sont plusieurs ; le retour ramène au titre
         pg.click('#artist'); assert sent(pg) == dict(t='artist', id='i.1'); on(pg, dict(t='artist', id='i.1', items=[dict(id='artist.9', name='Léa Morel', img='')])); assert pg.locator('#plName').text_content() == 'Léa Morel' and pg.locator('#playlist').is_visible(); pg.click('#plBack'); assert pg.locator('#now').is_visible()
         pg.click('#artist'); on(pg, dict(t='artist', id='i.1', items=[dict(id='artist.9', name='Léa Morel', img=''), dict(id='artist.8', name='Anton Vire', img='')])); assert pg.locator('#menu button').count() == 2; shot(pg, 'choix'); pg.click('#menu button >> nth=1'); assert pg.locator('#plName').text_content() == 'Anton Vire'; pg.keyboard.press('Escape'); assert pg.locator('#now').is_visible()
+        # nom du son : son album ; une réponse tardive pour l'artiste ne compte pas
+        pg.click('#name'); assert sent(pg) == dict(t='album', id='i.1'); on(pg, dict(t='artist', id='i.1', items=[dict(id='artist.9', name='Non', img='')])); assert pg.locator('#now').is_visible()
+        on(pg, dict(t='album', id='i.1', items=[dict(id='album.5', name='Ville basse', img=IMG+'2')])); assert pg.locator('#plName').text_content() == 'Ville basse' and sent(pg) == dict(t='tracks', id='album.5')
+        on(pg, {'t': 'tracks', 'id': 'album.5', 'from': 0, 'items': [{**SONGS[1], 'id': '77', 'link': STATE['link']}, SONGS[0]], 'more': False}); assert pg.locator('#tracks .song.on').count() == 1; pg.click('#plBack'); assert pg.locator('#now').is_visible()
+        # nom de la playlist en haut : on y retourne, au titre en cours ; une radio n'a rien à montrer
+        pg.click('#from'); assert sent(pg) == dict(t='tracks', id='p.1') and pg.inner_text('#plName') == 'Nuit blanche'
+        on(pg, {'t': 'tracks', 'id': 'p.1', 'from': 0, 'items': [{**SONGS[0], 'id': f'x.{i}'} for i in range(60)] + [SONGS[1]], 'more': False}); pg.wait_for_timeout(200); y = pg.locator('#tracks .song.on').bounding_box()['y']; assert 100 < y < 540, y
+        pg.click('#plBack'); assert pg.locator('#now').is_visible(); on(pg, {**STATE, 'context': dict(id='ra.1', name='Radio')}); assert pg.locator('#from').is_disabled(); on(pg, {**STATE, 'context': None}); assert pg.locator('#from').is_disabled(); on(pg, STATE); pg.hover('#from'); shot(pg, 'haut'); assert pg.locator('#nowFind').bounding_box()['y'] == 12, 'le panneau a glissé'
+        # page « Toi »
+        pg.evaluate("youAt=0;sent.length=0"); pg.click('#lib'); assert pg.evaluate("sent.filter(m=>m.t==='me').length") == 1; pg.click('#you'); assert pg.evaluate("sent.filter(m=>m.t==='me').length") == 1 and 'Chargement' in pg.inner_text('#meMsg')
+        disc = lambda k, n, i: dict(id=f'{k}{i}', name=n, artist='Léa Morel', img=IMG+str(i))
+        on(pg, dict(t='me', profile=dict(name='Léa <b>M</b>', handle='lea', img=IMG+'3', link='https://music.apple.com/profile/lea')))
+        on(pg, dict(t='me', replay=[dict(id='pl.rp-0', name='Replay All Time', artist='', img=IMG+'0')] + [dict(id=f'pl.rp-{y}', name=f'Replay {y}', artist='', img=IMG+str(y % 6)) for y in range(2026, 2018, -1)], added=[disc('album.', 'Neuf', i) for i in range(3)], recent=[dict(id='artist.4', name='Anton Vire', artist='', img=IMG+'4'), dict(id='p.4', name='Concentration', artist='', img=IMG+'4')] + [disc('album.', 'Disque', i) for i in range(4)], rows=[dict(title='Doublon', items=[disc('album.', 'Disque', i) for i in range(4)]), dict(title='Artistes préférés', items=[dict(id=f'ra.{i}', name=n, artist='', img=IMG+str(i)) for i, n in enumerate(['Léa Morel', 'Anton Vire', 'Les Lampadaires', 'Mina'])]), dict(title='Fait pour toi', items=[disc('pl.pm-', 'Mix', i) for i in range(4)])]))
+        on(pg, dict(t='me', done=True)); assert pg.locator('#shelves .tri .card').count() == 9 and pg.inner_text('#whoHandle') == '@lea' and pg.inner_text('#whoName') == 'Léa <b>M</b>' and pg.inner_text('#meMsg') == ''; shot(pg, 'toi')
+        pg.click('#shelves .tri .card >> nth=0'); assert sent(pg) == dict(t='tracks', id='pl.rp-0'); pg.click('#plBack'); assert pg.locator('#me').is_visible(); pg.keyboard.press('Escape'); assert pg.locator('#library').is_visible(); assert pg.inner_text('.tile >> nth=0') == 'Concentration' and 'Doublon' not in pg.inner_text('#home'); shot(pg, 'accueil')
+        bx = pg.locator('#home .strip >> nth=0').bounding_box(); n = pg.evaluate('sent.length'); pg.mouse.move(bx['x']+250, bx['y']+40); pg.mouse.down(); pg.mouse.move(bx['x']+60, bx['y']+42, steps=6); pg.mouse.up(); pg.wait_for_timeout(120)
+        assert pg.evaluate("document.querySelector('#home .strip').scrollLeft") > 100 and pg.evaluate('sent.length') == n and pg.locator('#library').is_visible(); pg.evaluate("document.querySelector('#home .strip').scrollLeft=0")
+        assert len({round(c['y']) for c in [pg.locator('#home .strip >> nth=0 >> .card').nth(i).bounding_box() for i in range(3)]}) == 1; shot(pg, 'accueil')
+        # un rayon qui arrive ne recharge pas les pochettes déjà là
+        pg.evaluate("window.avant=[...document.querySelectorAll('#home img')]"); on(pg, dict(t='me', added=[disc('album.', 'Tout neuf', i) for i in range(2)])); on(pg, dict(t='me', done=True))
+        assert pg.evaluate("avant.length>12 && avant.filter(i=>!i.isConnected).length") <= 3, pg.evaluate("avant.filter(i=>!i.isConnected).length"); assert 'Tout neuf' in pg.inner_text('#home')
+        pg.locator('.radio >> nth=1').scroll_into_view_if_needed(); shot(pg, 'accueil2'); pg.click('.radio >> nth=1'); assert sent(pg) == dict(t='play', id='ra.1', name='Anton Vire'); assert pg.locator('#library').is_visible(); pg.keyboard.press('Escape')
+        vide = page('panel.html', 360, 640); on(vide, CFG); on(vide, dict(t='status', s='ready')); vide.click('#lib'); vide.click('#you'); on(vide, dict(t='me', done=True)); assert 'rien envoyé' in vide.inner_text('#meMsg'); vide.close()
         on(pg, dict(t='open', settings=True))
         # une grande image qui échoue deux fois : la petite reste, puis la grande arrive
         big = lambda: pg.evaluate("[...document.querySelectorAll('#big img')].filter(i=>i.complete&&i.naturalWidth).map(i=>i.src)")
@@ -130,5 +167,9 @@ def main():
         d = page('panel.html', 360, 640); C = {**CFG, 'discord': True, 'discordAsk': False, 'discordTold': False}; on(d, C); on(d, dict(t='status', s='ready')); on(d, STATE); d.evaluate('sent.length=0')
         assert not d.locator('#note').is_visible(); on(d, dict(t='open', settings=False)); assert d.locator('#note').is_visible() and sent(d) == dict(t='discordTold'); shot(d, 'note')
         d.click('#noteOff'); assert not d.locator('#note').is_visible() and sent(d) == dict(t='setDiscord', on=False, id=''); on(d, dict(t='open', settings=False)); assert not d.locator('#note').is_visible()
+        # Première fois : Windows d'abord, Discord seulement après la réponse. Un non est respecté.
+        w = page('panel.html', 360, 640); on(w, {**C, 'askStartup': True}); on(w, dict(t='status', s='ready')); on(w, STATE); assert w.locator('#boot').is_hidden(); on(w, dict(t='open', settings=False)); assert w.locator('#boot').is_visible() and w.locator('#note').is_hidden() and not w.evaluate("sent.some(m=>m.t==='discordTold')"); shot(w, 'demarrage')
+        w.click('#bootYes'); assert w.evaluate("sent.some(m=>m.t==='setAutostart'&&m.on===true)") and w.locator('#boot').is_hidden() and w.locator('#note').is_visible(); w.click('#noteOk'); on(w, dict(t='open', settings=False)); assert w.locator('#boot').is_hidden(); w.close()
+        w = page('panel.html', 360, 640); on(w, {**CFG, 'askStartup': True}); on(w, dict(t='open', settings=False)); assert w.locator('#boot').is_hidden(); on(w, dict(t='status', s='ready')); w.click('#bootNo'); assert w.evaluate("sent.some(m=>m.t==='setAutostart'&&m.on===false)"); on(w, {**CFG, 'askStartup': False}); assert w.locator('#boot').is_hidden(); w.close()
         b.close(); assert not errs, errs; print('interface : OK')
 main()

@@ -1,6 +1,7 @@
 'use strict';
 const B = document.body;
 let cfg = { view: 'A' }, status = 'loading', st = { active: false }, lists = null, open = null, found = null;
+let you = {}, youAt = 0, shown = false, full = false; // full : toutes les playlists, en grille
 let screen = 'now', before = null, seeking = false, voling = false, searchN = 0, timer = 0;
 const home = () => cfg.view === 'A' ? 'now' : 'library';
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
@@ -11,7 +12,7 @@ function route() {
   const s = !['settings', 'look'].includes(screen) && status !== 'ready' ? 'gate' : screen;
   B.dataset.screen = s; B.dataset.view = cfg.view;
   $('nowBack').hidden = cfg.view !== 'B'; $('nowFind').hidden = cfg.view === 'B';
-  $('libBack').hidden = cfg.view === 'B';
+  $('libBack').hidden = cfg.view === 'B' && !full; if (s === 'library' && shown) askMe();
   document.querySelectorAll('section').forEach(e => { e.inert = e.id !== s; });
 }
 
@@ -33,13 +34,13 @@ function draw() {
   const on = st.active;
   B.classList.toggle('play', on); B.classList.toggle('paused', !st.playing);
   if (on && lyr && words.id !== st.id) askWords();
-  $('name').textContent = on ? st.name : tr('Nothing playing'); $('artist').textContent = on ? st.artist : tr('Pick a playlist'); $('artist').disabled = !on || !st.artist; $('artist').title = on && st.artist ? tr('Go to artist') : '';
+  $('name').textContent = on ? st.name : tr('Nothing playing'); $('name').disabled = !on; $('name').title = on ? tr('Go to album') : ''; $('artist').textContent = on ? st.artist : tr('Pick a playlist'); $('artist').disabled = !on || !st.artist; $('artist').title = on && st.artist ? tr('Go to artist') : '';
   $('share').hidden = !on || !st.link;
   const fav = st.fav === true, say = fav ? tr('Remove from favorites') : tr('Add to favorites');
   $('more').hidden = !on;
   $('fav').hidden = !on || typeof st.fav !== 'boolean'; icon($('fav'), fav ? 'starred' : 'star'); $('fav').setAttribute('aria-pressed', fav); $('fav').title = say; $('fav').setAttribute('aria-label', say);
   $('miniName').textContent = st.name || ''; $('miniArtist').textContent = st.artist || '';
-  $('from').textContent = on && st.context ? st.context.name : '';
+  $('from').textContent = on && st.context ? st.context.name : ''; $('from').disabled = !on || !st.context?.name || st.context.id.startsWith('ra.');
   cover($('big'), on ? st.img : '', false, on ? st.thumb : ''); cover($('miniArt'), on ? st.thumb : ''); background(on ? st.thumb : '');
   for (const b of document.querySelectorAll('.toggle')) { icon(b, st.loading ? 'wait' : st.playing ? 'pause' : 'play'); b.setAttribute('aria-label', st.playing ? tr('Pause') : tr('Play')); }
   $('shuffle').setAttribute('aria-pressed', !!st.shuffle);
@@ -61,7 +62,7 @@ setInterval(() => {
 // ---- Paroles ----
 let lyr = false, words = { id: '', lines: [] }, line = -1, freeUntil = 0;
 function askWords() {
-  words = { id: st.id, lines: [] }; line = -1; freeUntil = 0; $('lines').className = 'still'; $('lyrics').scrollTop = 0;
+  $('quote').hidden = true; words = { id: st.id, lines: [] }; line = -1; freeUntil = 0; $('lines').className = 'still'; $('lyrics').scrollTop = 0;
   $('lines').replaceChildren(el('p', 'none', tr('Loading lyrics…')));
   // Tant que le titre n'est pas parti, le moteur ne sait pas encore lequel c'est.
   words.asked = !st.loading; if (words.asked) post({ t: 'lyrics' });
@@ -80,11 +81,12 @@ function drawWords(m) {
   if (m.id !== words.id) return;
   words.lines = m.ttml ? parseWords(m.ttml) : [];
   const timed = words.lines.length > 0 && words.lines.every(l => l.at >= 0);
-  words.timed = timed; line = -1; $('lines').className = timed ? '' : 'still';
+  $('quote').hidden = !words.lines.length; words.timed = timed; line = -1; $('lines').className = timed ? '' : 'still';
   $('lines').replaceChildren(...(!words.lines.length ? [el('p', 'none', m.ttml === null ? tr('Couldn’t load the lyrics.') : tr('No lyrics for this song.'))]
-    : words.lines.map(l => {
+    : words.lines.map((l, i) => {
       const e = el(timed ? 'button' : 'p', l.right ? 'right' : '', l.text);
       if (timed) e.onclick = () => { freeUntil = 0; st.pos = l.at; st.at = Date.now(); post({ t: 'seek', s: l.at }); follow(); };
+      e.oncontextmenu = ev => { ev.preventDefault(); pickLines(i); };
       return e;
     })));
   follow();
@@ -103,6 +105,67 @@ $('words').onclick = () => {
   if (lyr && st.active) { if (words.id !== st.id) askWords(); else { line = -1; follow(); } }
   if (lyr && !st.active) { $('lines').className = 'still'; $('lines').replaceChildren(el('p', 'none', tr('Play a song to see its lyrics.'))); }
 };
+// ---- Paroles en image : on choisit quelques lignes, CoverDock dessine la carte ----
+const MAX = 150; // un extrait, pas la chanson
+let quote = null; // le titre et ses paroles au moment du choix, la musique peut changer entre-temps
+const count = () => quote.lines.slice(quote.a, quote.b + 1).join('\n').length;
+function pickLines(at) {
+  if (!words.lines.length || words.id !== st.id) return;
+  quote = { name: st.name, artist: st.artist, link: st.link, img: st.img, lines: words.lines.map(l => l.text), a: at, b: at, art: null, blob: null };
+  $('choices').replaceChildren(...quote.lines.map((t, i) => { const b = el('button', '', t); b.onclick = () => choice(i); return b; }));
+  post({ t: 'cardArt', url: st.img }); go('pick'); marked();
+  $('choices').children[at]?.scrollIntoView({ block: 'center' });
+}
+// Les lignes se suivent : toucher la voisine agrandit, toucher un bout le retire, ailleurs on recommence.
+function choice(i) {
+  const { a, b } = quote;
+  if (i === a - 1) quote.a = i; else if (i === b + 1) quote.b = i;
+  else if (i === a && a < b) quote.a++; else if (i === b && a < b) quote.b--;
+  else quote.a = quote.b = i;
+  if (count() > MAX && quote.b > quote.a) { quote.a = a; quote.b = b; toast(tr('That’s the most you can pick.')); }
+  marked();
+}
+function marked() {
+  [...$('choices').children].forEach((e, i) => e.setAttribute('aria-pressed', i >= quote.a && i <= quote.b));
+  const n = quote.b - quote.a + 1; $('picked').textContent = (n > 1 ? tr('{n} lines') : tr('1 line')).replace('{n}', n) + ` · ${Math.min(count(), MAX)}/${MAX}`;
+}
+const picture = src => new Promise(ok => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => ok(null); im.src = src; });
+async function drawCard(q) {
+  const W = 1080, P = 84, FONT = '"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif', c = document.createElement('canvas'), g = c.getContext('2d');
+  const [art, logo] = await Promise.all([q.art ? picture(q.art) : null, picture(cfg.nightLogo === false ? 'logo-day.svg' : 'logo-night.svg')]);
+  const font = (w, s) => { g.font = `${w} ${s}px ${FONT}`; };
+  let text = q.lines.slice(q.a, q.b + 1).join('\n'); if (text.length > MAX) text = text.slice(0, MAX - 1).replace(/\s+\S*$/, '') + '…';
+  // Un mot trop long pour la ligne est coupé, sinon on passe à la ligne entre les mots.
+  const wrap = s => { const out = ['']; for (let w of s.split(' ')) { while (g.measureText(w).width > W - 2 * P) { let n = w.length; while (g.measureText(w.slice(0, n)).width > W - 2 * P) n--; if (out.at(-1)) out.push(''); out[out.length - 1] = w.slice(0, n); out.push(''); w = w.slice(n); } const l = out.at(-1), t = l ? l + ' ' + w : w; if (g.measureText(t).width > W - 2 * P) out.push(w); else out[out.length - 1] = t; } return out.filter(Boolean); };
+  const SIZE = 72, LH = 86, GAP = 26, FOOT = 268; font(700, SIZE);
+  const rows = text.split('\n').map(wrap), tall = rows.reduce((h, r) => h + r.length * LH, 0) + (rows.length - 1) * GAP, top = Math.max(tall + 2 * P, 340);
+  c.width = W; c.height = top + FOOT;
+  g.fillStyle = '#2a2542'; g.fillRect(0, 0, W, c.height);
+  if (art) { const s = Math.max(W, c.height) * 1.5; g.filter = 'blur(90px) saturate(1.25)'; g.drawImage(art, (W - s) / 2, (c.height - s) / 2, s, s); g.filter = 'none'; }
+  g.fillStyle = 'rgba(12,10,16,.46)'; g.fillRect(0, 0, W, c.height); g.fillStyle = 'rgba(0,0,0,.24)'; g.fillRect(0, top, W, FOOT);
+  g.fillStyle = '#fff'; g.textBaseline = 'middle'; font(700, SIZE);
+  let y = (top - tall) / 2; for (const r of rows) { for (const l of r) { g.fillText(l, P, y + LH / 2); y += LH; } y += GAP; }
+  const A = 164, ay = top + (FOOT - A) / 2, x = P + A + 38;
+  const box = (x, y, s, r, im) => { g.save(); g.beginPath(); g.roundRect(x, y, s, s, r); g.clip(); if (im) g.drawImage(im, x, y, s, s); else { g.fillStyle = '#ffffff30'; g.fillRect(x, y, s, s); } g.restore(); };
+  box(P, ay, A, 16, art);
+  const line = (s, y, w, z, o) => { font(w, z); g.globalAlpha = o; const max = W - P - x; if (g.measureText(s).width > max) { while (s && g.measureText(s + '…').width > max) s = s.slice(0, -1); s += '…'; } g.fillText(s, x, y); g.globalAlpha = 1; };
+  line(q.name, ay + 30, 700, 48, 1); line(q.artist, ay + 86, 500, 42, .85);
+  if (logo) g.drawImage(logo, x, ay + 126, 38, 38); g.save(); font(600, 28); g.globalAlpha = .7; g.fillText('CoverDock', x + 50, ay + 146); g.restore();
+  return new Promise(ok => c.toBlob(ok, 'image/png'));
+}
+let drawn = 0;
+async function redraw() {
+  const q = quote, n = ++drawn, blob = await drawCard(q);
+  if (n !== drawn || q !== quote) return;
+  q.blob = blob; if ($('shot').src) URL.revokeObjectURL($('shot').src); $('shot').src = URL.createObjectURL(blob);
+}
+const copyCard = async () => { await navigator.clipboard.write([new ClipboardItem({ 'image/png': quote.blob })]); };
+$('pkNext').onclick = async () => { await redraw(); go('card'); };
+$('pkBack').onclick = () => go('now'); $('cdBack').onclick = () => go('pick');
+$('quote').onclick = () => pickLines(Math.max(0, line));
+$('cdCopy').onclick = async () => { try { await copyCard(); toast(tr('Image copied.')); } catch { toast(tr('Couldn’t copy. Try again.')); } };
+$('cdPost').onclick = async () => { try { await copyCard(); } catch { toast(tr('Couldn’t copy. Save the image instead.')); return; } post({ t: 'postCard', name: quote.name, artist: quote.artist, link: quote.link || '' }); };
+$('cdSave').onclick = () => { const r = new FileReader(), q = quote; r.onload = () => post({ t: 'saveCard', data: r.result, name: `${q.name} ${q.artist}` }); r.readAsDataURL(q.blob); };
 function times() { const p = +$('seek').value; fill($('seek')); $('pos').textContent = clock(p); $('rest').textContent = '-' + clock((st.dur || 0) - p); $('seek').setAttribute('aria-valuetext', clock(p)); }
 $('seek').oninput = () => { seeking = true; times(); };
 $('seek').onchange = () => { st.pos = +$('seek').value; st.at = Date.now(); post({ t: 'seek', s: st.pos }); seeking = false; };
@@ -116,8 +179,8 @@ $('repeat').onclick = () => post({ t: 'repeat', mode: { 0: 2, 2: 1, 1: 0 }[st.re
 const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 function drawLists() {
   const q = $('q').value.trim(), hit = (lists || []).filter(p => plain(p.name).includes(plain(q)));
-  $('libName').textContent = q ? tr('Results') : tr('Playlists');
-  $('lists').replaceChildren(...hit.map(p => card(p)));
+  $('libName').textContent = q ? tr('Results') : full ? tr('Playlists') : tr('Home'); $('libBack').hidden = cfg.view === 'B' && !full;
+  drawHome(!q && !full); $('lists').replaceChildren(...(q || full ? hit : []).map(p => card(p)));
   const got = q && found && found.n === searchN ? found : {}, songs = got.items ?? null;
   $('listsTitle').hidden = !q || !hit.length;
   $('artistsTitle').hidden = !got.artists?.length; $('artists').replaceChildren(...(got.artists || []).map(a => card(a, 'round')));
@@ -130,10 +193,12 @@ function drawLists() {
   if (!q && lists === false) { const b = el('button', 'cta', tr('Try again')); b.onclick = () => { lists = null; drawLists(); post({ t: 'playlists' }); }; $('libMsg').append(el('br'), b); }
   marks();
 }
-function card(p, cls = '') {
-  const b = el('button', 'card ' + cls), a = el('span', 'art'); b.dataset.id = p.id; cover(a, p.img);
+function card(p, cls = '', now) {
+  const b = el('button', 'card ' + cls), a = el('span', 'art'); b.dataset.id = p.id; cover(a, p.img, false, now ? '' : undefined);
   b.append(a, el('span', '', p.name || tr('Untitled'))); if (p.artist) b.append(el('span', 'by', p.artist));
-  b.title = p.name; b.onclick = () => openList(p); return b;
+  b.title = p.name;
+  if (p.id.startsWith('ra.')) { b.classList.add('radio'); b.onclick = () => post({ t: 'play', id: p.id, name: p.name }); } else b.onclick = () => openList(p);
+  return b;
 }
 // ---- Clic droit sur un son ----
 function closeMenu() { $('menu').hidden = true; $('menu').replaceChildren(); }
@@ -149,18 +214,19 @@ function menu(s, x, y) {
   const mine = (lists || []).filter(p => p.edit), act = m => () => { closeMenu(); post(m); };
   show(...[s.id !== st.id && row('next1', tr('Play next'), act({ t: 'playNext', id: s.id })),
     row('plus', tr('Add to a playlist'), () => show(...(mine.length ? mine.map(p => row('list', p.name || tr('Untitled'), act({ t: 'addTo', id: s.id, to: p.id, name: p.name }))) : [el('p', '', tr('You don’t have a playlist you can edit.'))]))),
-    row('person', tr('Go to artist'), () => { closeMenu(); toArtist(s.id, x, y); }),
+    row('disc', tr('Go to album'), () => { closeMenu(); toPage('album', s.id, x, y); }),
+    row('person', tr('Go to artist'), () => { closeMenu(); toPage('artist', s.id, x, y); }),
     s.link && row('link', tr('Copy link'), () => { closeMenu(); copy(s.link, tr('Link copied.')); })].filter(Boolean));
 }
-// Page de l'artiste. Plusieurs artistes sur le titre : on demande lequel.
+// Page de l'album ou de l'artiste. Plusieurs artistes sur le titre : on demande lequel.
 let wanted = null;
-function toArtist(id, x, y) { wanted = { id, x, y, screen }; post({ t: 'artist', id }); }
-function drawArtist(m) {
-  const w = wanted; if (!w || w.id !== m.id || w.screen !== screen) return;
+function toPage(t, id, x, y) { wanted = { t, id, x, y, screen }; post(t === 'album' ? { t: 'album', id } : { t: 'artist', id }); }
+function drawPage(m) {
+  const w = wanted; if (!w || w.t !== m.t || w.id !== m.id || w.screen !== screen) return;
   wanted = null;
   if (m.items.length === 1) openList(m.items[0]); else choose(m.items.map(a => ['person', a.name, () => { closeMenu(); openList(a); }]), w.x, w.y);
 }
-$('artist').onclick = () => { const r = $('artist').getBoundingClientRect(); toArtist(st.id, r.left, r.bottom + 6); };
+for (const [e, t] of [['artist', 'artist'], ['name', 'album']]) $(e).onclick = () => { const r = $(e).getBoundingClientRect(); toPage(t, st.id, r.left, r.bottom + 6); };
 // Selon les PC, Windows annonce le clic droit par l'un ou l'autre de ces deux signaux.
 function rightClick(e, song) {
   const open = ev => { ev.preventDefault(); const s = song(), r = e.getBoundingClientRect(); if (s) menu(s, ev.clientX || r.left + 40, ev.clientY || r.top + 30); };
@@ -185,7 +251,7 @@ $('quBack').onclick = () => go('now');
 let from = 'library'; // écran d'où l'on a ouvert la liste
 let trail = []; // artiste ouvert avant un album, pour y revenir
 function songRow(s, pic, click) {
-  const b = el('button', 'song'), t = el('span', 'txt'); b.dataset.song = s.id; b.disabled = !s.ok;
+  const b = el('button', 'song'), t = el('span', 'txt'); b.dataset.song = s.id; b.dataset.link = s.link || ''; b.disabled = !s.ok;
   if (pic) { const a = el('span', 'art'); cover(a, s.img); b.append(a); }
   t.append(el('span', 't1', s.name), el('span', '', s.artist)); b.append(t, el('span', 'len', clock(s.ms / 1000)));
   b.onclick = click; if (!s.ok) return b;
@@ -194,8 +260,8 @@ function songRow(s, pic, click) {
   rightClick(b, () => s); return b;
 }
 function marks() {
-  document.querySelectorAll('.song').forEach(b => b.classList.toggle('on', st.active && b.dataset.song === st.id));
-  document.querySelectorAll('.card').forEach(b => b.classList.toggle('on', st.active && b.dataset.id === st.context?.id));
+  document.querySelectorAll('.song').forEach(b => b.classList.toggle('on', st.active && (b.dataset.song === st.id || !!st.link && b.dataset.link === st.link)));
+  document.querySelectorAll('.card,.tile').forEach(b => b.classList.toggle('on', st.active && b.dataset.id === st.context?.id));
 }
 $('q').oninput = () => {
   const q = $('q').value.trim(), n = ++searchN; clearTimeout(timer); found = null;
@@ -203,10 +269,14 @@ $('q').oninput = () => {
   drawLists();
 };
 function openList(p, back) {
-  if (!back) { trail = screen === 'playlist' && open ? [...trail, open] : []; if (screen !== 'playlist') from = screen === 'now' || screen === 'queue' ? screen : 'library'; }
-  open = p; $('discs').replaceChildren(); if (p.id.startsWith('artist.')) post({ t: 'albums', id: p.id }); $('plName').textContent = p.name || tr('Untitled'); $('tracks').replaceChildren(); $('plMsg').textContent = tr('Loading…');
+  if (!back) { trail = screen === 'playlist' && open ? [...trail, open] : []; if (screen !== 'playlist') from = ['now', 'queue', 'me'].includes(screen) ? screen : 'library'; }
+  find = false; open = p; $('discs').replaceChildren(); if (p.id.startsWith('artist.')) post({ t: 'albums', id: p.id }); $('plName').textContent = p.name || tr('Untitled'); $('tracks').replaceChildren(); $('plMsg').textContent = tr('Loading…');
   $('playlist').querySelector('.scroll').scrollTop = 0; post({ t: 'tracks', id: p.id }); go('playlist');
 }
+// Le nom en haut du lecteur ramène à la playlist ou à l'album en cours, au niveau du titre joué.
+let find = false;
+$('from').onclick = () => { openList({ id: st.context.id, name: st.context.name }); find = true; };
+$('playlist').addEventListener('wheel', () => { find = false; }, { passive: true });
 function drawTracks(m) {
   if (!open || m.id !== open.id) return;
   if (m.items === null) { $('plMsg').textContent = tr('Couldn’t load the songs.'); return; }
@@ -216,15 +286,80 @@ function drawTracks(m) {
   box.append(add);
   $('plMsg').textContent = m.more ? tr('Loading…') : box.childElementCount ? '' : tr('This playlist is empty.');
   marks();
+  const now = find && box.querySelector('.song.on'); if (now) { find = false; now.scrollIntoView({ block: 'center' }); }
 }
 $('plPlay').onclick = () => post({ t: 'play', id: open.id, name: open.name, shuffle: false });
 $('plShuffle').onclick = () => post({ t: 'play', id: open.id, name: open.name, shuffle: true });
+
+// ---- Page « Toi » ----
+// L'accueil se remplit quand on le regarde, puis se rafraîchit au plus toutes les dix minutes.
+let soon = 0;
+// Dès l'ouverture du panneau, pour que l'accueil soit prêt quand on y va. Jamais pendant le lancement d'un son.
+function askSoon() { clearTimeout(soon); soon = setTimeout(() => { if (!shown) return; if (st.loading) askSoon(); else askMe(); }, 1200); }
+function askMe() { if (status !== 'ready' || Date.now() - youAt < 600000) return; youAt = Date.now(); you = { ...you, done: false }; post({ t: 'me' }); }
+function drawMe(m) {
+  you = { ...you, ...m };
+  const p = you.profile, face = p?.img || '', none = tr('Loading…');
+  $('who').hidden = !p; for (const e of [$('whoArt'), $('youArt')]) { cover(e, face, true, ''); const im = e.querySelector('img'); if (!im?.complete || !im.naturalWidth) icon(e, 'person'); }
+  $('whoName').textContent = p?.name || ''; $('whoHandle').textContent = p?.handle ? '@' + p.handle.replace(/^@/, '') : ''; $('whoLink').hidden = !p?.link;
+  // Seulement quand la page est ouverte : inutile de charger deux fois les mêmes images.
+  if (screen === 'me') { const box = keep('me', () => el('div', 'grid tri')); place(box, (you.replay || []).map(p => keep(['me', p.id, p.name, p.img].join('|'), () => card(p, '', true)))); $('shelves').replaceChildren(...(you.replay?.length ? [el('h3', '', 'Replay'), box] : [])); }
+  $('meMsg').textContent = !you.done ? none : p || you.replay?.length ? '' : tr('Apple Music didn’t send anything. Try again later.');
+  drawLists();
+}
+// ---- Accueil : l'essentiel d'abord, chaque rayon n'apparaît que s'il a quelque chose ----
+// Rien n'est redessiné sans raison : une pochette recréée se recharge depuis zéro.
+const kept = new Map(); // rayon + élément → son bouton, déjà fait
+function keep(key, make) { let e = kept.get(key); if (!e) { if (kept.size > 600) kept.clear(); kept.set(key, e = make()); } return e; }
+function place(box, nodes) {
+  nodes.forEach((n, i) => { if (box.children[i] !== n) box.insertBefore(n, box.children[i] || null); });
+  while (box.childElementCount > nodes.length) box.lastChild.remove();
+}
+function shelf(title, items, cls, more, make = shelfCard) {
+  if (!items?.length) return [];
+  const box = keep('box|' + title, () => el('div', cls)), h = keep('title|' + title, () => {
+    const h = el('h3'); if (!more) { h.textContent = title; return h; }
+    const b = el('button', 'more', title); b.append(el('i', '', '›')); b.onclick = more; h.append(b); return h;
+  });
+  place(box, items.map((p, i) => keep([title, p.id, p.name, p.artist, p.img].join('|'), () => make(p, i)))); return [h, box];
+}
+// Les premières pochettes de chaque rangée se chargent tout de suite, les autres quand on y arrive.
+const shelfCard = (p, i) => card(p, p.id.startsWith('artist.') ? 'round' : '', i < 4);
+function tile(p) { const b = el('button', 'tile'), a = el('span', 'art'); b.dataset.id = p.id; cover(a, p.img, false, ''); b.append(a, el('span', '', p.name || tr('Untitled'))); b.title = p.name; b.onclick = () => openList(p); return b; }
+// Les playlists qui comptent : celles écoutées récemment, puis les autres dans l'ordre d'Apple.
+function tiles() {
+  const rank = p => { const i = (you.recent || []).findIndex(r => r.id === p.id || r.name === p.name && /^pl?\./.test(r.id)); return i < 0 ? 99 : i; };
+  const top = (lists || []).map((p, i) => [rank(p), i, p]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, 6).map(x => x[2]);
+  if (!top.length) return [];
+  return shelf(tr('Your playlists'), top, 'tops', () => { full = true; drawLists(); $('library').querySelector('.scroll').scrollTop = 0; }, tile);
+}
+function drawHome(on) {
+  $('home').hidden = !on; if (!on) return;
+  const recent = new Set((you.recent || []).map(r => r.id)), fresh = r => r.items.filter(i => recent.has(i.id)).length <= r.items.length / 2;
+  place($('home'), [...tiles(), ...shelf(tr('Recently played'), you.recent, 'strip'), ...shelf('Replay', you.replay, 'strip', () => $('you').click()),
+    ...rows(fresh), ...shelf(tr('Recently added'), you.added, 'strip')]);
+}
+// Deux rayons d'Apple au même nom : un seul est gardé.
+const rows = ok => { const seen = new Set([tr('Your playlists'), tr('Recently played'), tr('Recently added'), 'Replay']); return (you.rows || []).filter(r => ok(r) && !seen.has(r.title) && seen.add(r.title)).slice(0, 5).flatMap(r => shelf(r.title, r.items, 'strip')); };
+
+$('you').onclick = () => { askMe(); go('me'); drawMe({}); };
+$('meBack').onclick = () => go('library');
+$('whoLink').onclick = () => copy(you.profile.link, tr('Link copied.'));
+
+// À la souris, une rangée se fait glisser ; le clic qui termine le geste ne compte pas.
+let drag = null, dragged = 0;
+addEventListener('pointerdown', e => { const s = e.pointerType === 'mouse' && e.button === 0 && e.target.closest('.strip'); drag = s ? { s, x: e.clientX, from: s.scrollLeft, on: false } : null; });
+addEventListener('pointermove', e => { if (!drag) return; if (!(e.buttons & 1)) { drag = null; return; } const d = e.clientX - drag.x; if (Math.abs(d) > 5) drag.on = true; if (drag.on) drag.s.scrollLeft = drag.from - d; });
+addEventListener('pointerup', () => { if (drag?.on) dragged = Date.now(); drag = null; });
+addEventListener('click', e => { if (Date.now() - dragged < 80 && e.target.closest('.strip')) { e.preventDefault(); e.stopPropagation(); } }, true);
+addEventListener('dragstart', e => e.preventDefault());
 
 // ---- Navigation ----
 $('lib').onclick = $('nowBack').onclick = () => go('library');
 $('plBack').onclick = () => { const p = trail.pop(); if (p) openList(p, true); else { go(from); askQueue(); } };
 $('nowFind').onclick = () => { go('library'); $('q').focus(); $('q').select(); };
-$('libBack').onclick = $('miniOpen').onclick = () => go('now');
+const small = () => { full = false; drawLists(); };
+$('libBack').onclick = () => full ? small() : go('now'); $('miniOpen').onclick = () => go('now');
 document.querySelectorAll('.set').forEach(b => { b.onclick = () => { before = screen; go('settings'); }; });
 $('setBack').onclick = () => go(before || home());
 addEventListener('keydown', e => {
@@ -233,9 +368,10 @@ addEventListener('keydown', e => {
   if (/^Arrow(Up|Down)$/.test(e.key) && !$('menu').hidden) { e.preventDefault(); const a = [...$('menu').querySelectorAll('button')], i = a.indexOf(document.activeElement); a.at((i + (e.key === 'ArrowDown' ? 1 : -1) + a.length) % a.length)?.focus(); return; }
   if (e.key === 'Escape') {
     if (screen === 'library' && $('q').value) { $('q').value = ''; $('q').oninput(); }
+    else if (screen === 'library' && full) small();
     else if (screen === 'look') go('settings');
     else if (status !== 'ready' && screen !== 'settings' || screen === home()) post({ t: 'closePanel' });
-    else if (screen === 'settings') $('setBack').click(); else if (screen === 'playlist') $('plBack').click(); else if (screen === 'queue') go('now'); else go(home());
+    else if (screen === 'settings') $('setBack').click(); else if (screen === 'playlist') $('plBack').click(); else if (screen === 'me') go('library'); else if (screen === 'queue' || screen === 'pick') go('now'); else if (screen === 'card') go('pick'); else go(home());
   } else if (e.key === ' ' && !/^(BUTTON|INPUT)$/.test(document.activeElement?.tagName)) { e.preventDefault(); post({ t: 'toggle' }); }
 });
 
@@ -299,15 +435,20 @@ $('dc').onchange = () => { if ($('dc').checked && cfg.discordAsk && !/^\d{15,24}
 $('dcId').oninput = () => { $('dcId').value = $('dcId').value.replace(/\D/g, ''); };
 $('dcId').onchange = () => { if ($('dc').checked) discord(); };
 
+// Une question à la fois : le lancement avec Windows d'abord, Discord ensuite.
+let booted = false;
+function askBoot() { if (!booted && cfg.askStartup && status === 'ready' && shown) $('boot').hidden = false; }
+function answerBoot(on) { booted = true; $('boot').hidden = true; post({ t: 'setAutostart', on }); tellDiscord(); }
+$('bootYes').onclick = () => answerBoot(true); $('bootNo').onclick = () => answerBoot(false);
+
 // Le statut est actif d'office : on le dit une fois, et rien n'est partagé avant que ce soit affiché.
 let told = false;
 function tellDiscord() {
-  if (told || !cfg.discord || cfg.discordTold || cfg.discordAsk || status !== 'ready' || !shown) return;
+  if (!$('boot').hidden || told || !cfg.discord || cfg.discordTold || cfg.discordAsk || status !== 'ready' || !shown) return;
   told = true; $('note').hidden = false; post({ t: 'discordTold' });
 }
 $('noteOk').onclick = () => { $('note').hidden = true; };
 $('noteOff').onclick = () => { $('note').hidden = true; $('dc').checked = false; discord(); };
-let shown = false;
 
 const GATE = {
   loading: [tr('Connecting to Apple Music…'), tr('Just a few seconds while everything loads.'), ''],
@@ -330,17 +471,19 @@ window.__on = m => {
       document.querySelectorAll('[name=view]').forEach(r => { r.checked = r.value === m.view; });
       document.querySelectorAll('[name=theme]').forEach(r => { r.checked = r.value === m.theme; });
       document.querySelectorAll('[name=lang]').forEach(r => { r.checked = r.value === m.lang; });
-      $('auto').checked = m.autostart; $('keys').checked = m.mediaKeys; $('solo').checked = m.solo; $('float').checked = !!m.float; $('hot').checked = !!m.shortcuts; $('hotList').hidden = !m.shortcuts; $('upd').checked = !!m.updates;
+      $('auto').checked = m.autostart; if (!m.askStartup) $('boot').hidden = true; $('keys').checked = m.mediaKeys; $('solo').checked = m.solo; $('float').checked = !!m.float; $('hot').checked = !!m.shortcuts; $('hotList').hidden = !m.shortcuts; $('upd').checked = !!m.updates;
       $('keysTaken').hidden = !(m.shortcuts && m.keysTaken); $('keysTaken').textContent = tr('Used by another app: {name}').replace('{name}', m.keysTaken || '');
       $('newer').hidden = !m.newer; $('newer').firstElementChild.textContent = tr('CoverDock {name} is out').replace('{name}', m.newer || ''); B.classList.toggle('fresh', !!m.newer); document.querySelectorAll('[name=logo]').forEach(r => { r.checked = (r.value === 'night') === !!m.nightLogo; }); document.querySelector('.logo').src = m.nightLogo ? 'logo-night.svg' : 'logo-day.svg'; $('by').textContent = tr('Made by ') + m.author; $('ver').textContent = 'Version ' + m.version;
       $('links').replaceChildren(...(m.links || []).map((name, n) => { const b = el('button', '', tr(name)); b.onclick = () => post({ t: 'openLink', n }); return b; })); $('keysNote').hidden = !m.keysLater; route(); break;
-    case 'open': shown = true; tellDiscord(); B.classList.remove('off'); if (m.settings) { if (!['settings', 'look'].includes(screen)) before = screen; screen = 'settings'; $('settings').querySelector('.scroll').scrollTop = 0; } else if (['settings', 'look'].includes(screen)) screen = home(); route(); break;
+    case 'open': shown = true; askSoon(); askBoot(); tellDiscord(); B.classList.remove('off'); if (m.settings) { if (!['settings', 'look'].includes(screen)) before = screen; screen = 'settings'; $('settings').querySelector('.scroll').scrollTop = 0; } else if (['settings', 'look'].includes(screen)) screen = home(); route(); break;
     case 'queue': if (screen === 'queue') drawQueue(m); break;
-    case 'artist': drawArtist(m); break;
+    case 'cardArt': if (quote && m.url === quote.img) { quote.art = m.data; if (screen === 'card') redraw(); } break;
+    case 'artist': case 'album': drawPage(m); break;
+    case 'me': drawMe(m); break;
     case 'done': toast(tr(m.msg).replace('{name}', m.name || '')); break;
     case 'favorited': toast(m.on ? tr('Added to favorites.') : tr('Removed from favorites.')); break;
     case 'hidden': shown = false; closeMenu(); B.classList.add('off'); break;
-    case 'status': status = m.s; if (status === 'signedOut') { lists = null; open = null; st = { active: false }; if (screen === 'playlist') screen = home(); draw(); drawLists(); } gate(); route(); tellDiscord(); break;
+    case 'status': status = m.s; if (status === 'signedOut') { lists = null; open = null; you = {}; youAt = 0; kept.clear(); full = false; drawMe({}); st = { active: false }; if (['playlist', 'me'].includes(screen)) screen = home(); draw(); drawLists(); } gate(); route(); askBoot(); tellDiscord(); break;
     case 'state': { const old = st; st = m; draw(); if (!m.loading && (ahead !== m.id || old.shuffle !== m.shuffle)) { ahead = m.id; askQueue(); } } if (lyr && !m.loading && words.id === m.id && !words.asked) { words.asked = true; post({ t: 'lyrics' }); } break;
     case 'lyrics': drawWords(m); break;
     case 'log': copy(m.text); break;

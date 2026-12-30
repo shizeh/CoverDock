@@ -23,6 +23,7 @@ addEventListener('resize', solo);
 let flash = 0;
 window.__on = m => {
   if (m.t === 'favorited') { clearTimeout(flash); $('artist').textContent = (m.on ? '★ ' : '☆ ') + (m.on ? tr('Added to favorites.') : tr('Removed from favorites.')); flash = setTimeout(() => { flash = 0; draw(); }, 2000); return; }
+  if (m.t === 'paste') { clearTimeout(flash); $('artist').textContent = tr('Press Ctrl+V in your post'); flash = setTimeout(() => { flash = 0; draw(); }, 9000); return; }
   if (!['status', 'state', 'config'].includes(m.t)) return;
   if (m.t === 'status') status = m.s;
   if (m.t === 'state') { st = m; info = m.context?.name || null; }

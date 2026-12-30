@@ -6,6 +6,10 @@ mod lang;
 mod route;
 mod settings;
 #[cfg_attr(not(windows), allow(dead_code))]
+mod share;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod startup;
+#[cfg_attr(not(windows), allow(dead_code))]
 mod update;
 #[cfg(windows)]
 mod app;

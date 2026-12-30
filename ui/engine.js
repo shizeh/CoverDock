@@ -141,12 +141,15 @@
       }
     }
   }
+  let owned = null; // tes playlists, telles qu'Apple les décrit
   async function playlists() {
+    const raw = [];
     const out = [], row = p => ({ id: p.id, name: p.attributes?.name || '', img: art(p.attributes?.artwork, 300), edit: p.attributes?.canEdit === true });
     try {
-      await all('/v1/me/library/playlists', (_, page) => out.push(...page.map(row)));
+      await all('/v1/me/library/playlists', (_, page) => { raw.push(...page); out.push(...page.map(row)); });
+      owned = raw;
       send({ t: 'playlists', items: out });
-      if (context) load(context.id).first.catch(() => {});
+      if (context && !context.id.startsWith('ra.')) load(context.id).first.catch(() => {});
     } catch { send({ t: 'playlists', items: null }); }
   }
   const safe = id => typeof id === 'string' && /^[\w.-]+$/.test(id);
@@ -155,7 +158,8 @@
   const loaded = new Map(), FRESH = 300000;
   // « artist.123 » et « album.123 » se chargent et se lisent comme une playlist.
   const source = id => id.startsWith('artist.') ? `/v1/catalog/${land()}/artists/${id.slice(7)}/view/top-songs`
-    : id.startsWith('album.') ? `/v1/catalog/${land()}/albums/${id.slice(6)}/tracks` : `/v1/me/library/playlists/${id}/tracks`;
+    : id.startsWith('album.') ? `/v1/catalog/${land()}/albums/${id.slice(6)}/tracks` : id.startsWith('pl.') ? `/v1/catalog/${land()}/playlists/${id}/tracks`
+    : id.startsWith('l.') ? `/v1/me/library/albums/${id}/tracks` : `/v1/me/library/playlists/${id}/tracks`;
   const album = al => ({ id: 'album.' + al.id, name: al.attributes?.name || '', artist: al.attributes?.artistName || '', img: art(al.attributes?.artwork, 300) });
   let shown = null; // playlist ouverte dans le panneau
   function load(id) {
@@ -236,8 +240,23 @@
       return false;
     } finally { if (mine === playing && pending) pending.until = Math.min(pending.until, Date.now() + 4000); state(); }
   }
+  // Une radio n'a pas de liste : Apple choisit la suite au fur et à mesure.
+  async function station(m) {
+    const now = ++playing, from = { id: m.id, name: typeof m.name === 'string' ? m.name : '' };
+    context = from; pending = { id: '', item: { id: '', attributes: { name: from.name } }, shuffle: false, until: Date.now() + 20000 }; want = true; state();
+    try {
+      if (mk.shuffleMode === 1) mk.shuffleMode = 0;
+      await mk.setQueue({ station: m.id });
+      if (now !== playing) return;
+      await mk.play();
+      if (now === playing) { log('station started'); send({ t: 'last', playlist: from }); }
+    } catch (e) {
+      if (now === playing) { want = false; log('station failed: ' + (e?.errorCode || e?.name || '?')); fail('Couldn’t play {name}.', from.name); }
+    } finally { if (now === playing) pending = null; state(); }
+  }
   async function play(m) {
     if (!safe(m.id)) return;
+    if (m.id.startsWith('ra.')) { await station(m); return; }
     const shuffle = typeof m.shuffle === 'boolean' ? m.shuffle : mk.shuffleMode === 1, asked = ++playing;
     const l = load(m.id), here = () => l.raw.filter(playable);
     try {
@@ -288,6 +307,94 @@
     if (!got.length) { fail('Couldn’t find this artist.'); return; }
     send({ t: 'artist', id, items: got.map(a => ({ id: 'artist.' + a.id, name: a.attributes?.name || name, img: art(a.attributes?.artwork, 200) })) });
   }
+  // L'album d'un titre : au catalogue, sinon dans la bibliothèque, sinon cherché par son nom.
+  async function albumOf(id) {
+    const s = pick(id), c = s && catalog(s), a = s?.attributes || {}, first = p => api(p).then(r => r.data?.[0], () => null);
+    let al = c && await first(`/v1/catalog/${land()}/songs/${c}/albums`);
+    if (!al && /^i\.[\w-]+$/.test(id)) al = await first(`/v1/me/library/songs/${id}/albums`);
+    if (!al && a.albumName) {
+      const found = await api(`/v1/catalog/${land()}/search`, { term: `${a.albumName} ${a.artistName || ''}`, types: 'albums', limit: 10 }).then(r => r.results?.albums?.data || [], () => []);
+      al = found.find(x => x.attributes?.name?.toLowerCase() === a.albumName.toLowerCase());
+    }
+    const e = al && entry(al);
+    if (!e) { fail('Couldn’t find this album.'); return; }
+    send({ t: 'album', id, items: [e] });
+  }
+
+  // ---- Page « Toi » : profil, Replay, écoutes, recommandations ----
+  // Chaque bloc part dès qu'il est prêt. Si Apple en refuse un, les autres restent.
+  const OPENS = { artists: 'artist.', stations: '', albums: 'album.', playlists: '', 'library-playlists': '', 'library-albums': '' };
+  function entry(r) {
+    if (!(r?.type in OPENS) || !r.attributes?.name || !safe(r.id)) return null;
+    const a = r.attributes; return { id: OPENS[r.type] + r.id, name: a.name, artist: a.artistName || '', img: art(a.artwork, 300) };
+  }
+  const isReplay = id => /^pl\.rp-[\w-]+$/.test(id || '');
+  // Les playlists Replay, où qu'elles soient dans une réponse d'Apple.
+  function replaysIn(o, out = []) {
+    if (Array.isArray(o)) o.forEach(x => replaysIn(x, out));
+    else if (o && typeof o === 'object') {
+      const id = isReplay(o.id) ? o.id : isReplay(o.attributes?.playParams?.globalId) ? o.attributes.playParams.globalId : '';
+      if (id) out.push({ id, name: o.attributes?.name || '', artist: '', img: art(o.attributes?.artwork, 300) });
+      else Object.values(o).forEach(x => replaysIn(x, out));
+    }
+    return out;
+  }
+  const year = p => +(p.name.match(/\b20\d\d\b/)?.[0] || 9999); // sans année : « All Time », en premier
+  // Apple donne l'adresse de la suite toute faite, paramètres compris.
+  const follow = next => { const [path, q] = next.split('?'); return api(path, Object.fromEntries(new URLSearchParams(q))); };
+  async function recommendations(plain) {
+    const types = 'artists,albums,playlists,library-albums,library-playlists,stations';
+    let r;
+    try { if (plain) throw 0; r = await api('/v1/me/recommendations', { name: 'listen-now', with: 'library', types, platform: 'web' }); if (!r.data?.length) throw 0; }
+    catch { r = await api('/v1/me/recommendations', { limit: 30 }); }
+    return Promise.all((r.data || []).map(async g => {
+      const c = g.relationships?.contents, data = [...(c?.data || [])];
+      // Le rayon Replay peut être coupé après quelques années : on va chercher la suite.
+      if (data.some(x => isReplay(x.id))) for (let next = c.next, n = 0; typeof next === 'string' && next.startsWith('/v1/me/') && n < 5; n++) {
+        const more = await follow(next).catch(() => ({})); data.push(...(more.data || [])); next = more.next;
+      }
+      return { title: g.attributes?.title?.stringForDisplay || '', kind: g.attributes?.kind || '', data };
+    }));
+  }
+  let mine = null, mineAt = 0, asked = 0;
+  async function me() {
+    if (mine && Date.now() - mineAt < 600000) { send({ t: 'me', ...mine, done: true }); return; }
+    const run = ++asked, got = {}, ok = () => run === asked && mk.isAuthorized;
+    const put = part => { if (ok()) { Object.assign(got, part); send({ t: 'me', ...part }); } };
+    const list = data => (data || []).map(entry).filter(Boolean);
+    const quiet = (name, p) => p.catch(e => { log(`${name}: no answer (${e?.status ?? '?'})`); return null; });
+    const reco = quiet('for you', recommendations());
+    const every = p => p.some(x => x.name && year(x) === 9999);
+    const replay = async () => {
+      // Apple range la « All Time » avec les années. Le reste ne sert que si elle manque.
+      const years = period => api('/v1/me/music-summaries/search', { period, 'include[music-summaries]': 'playlist' });
+      const each = [replaysIn(await quiet('replay years', years('year,all-time').catch(() => years('year'))))], found = new Map();
+      if (!every(each[0])) {
+        const mineToo = (async () => { for (let n = 0; !owned && n < 20; n++) await sleep(500); return owned || []; })();
+        each.push(...(await Promise.all([reco, mineToo])).map(s => replaysIn(s)));
+        if (!every(each.flat())) each.push(replaysIn(await quiet('replay all time', recommendations(true))));
+      }
+      for (const p of each.flat()) if (!found.get(p.id)?.name) found.set(p.id, p);
+      // Citée sans son nom : on demande sa fiche.
+      await Promise.all([...found.values()].filter(p => !p.name).map(async p => {
+        const [full] = replaysIn(await api(`/v1/catalog/${land()}/playlists/${p.id}`).catch(() => null)); if (full?.name) found.set(p.id, full); else found.delete(p.id);
+      }));
+      // La même année peut venir sous deux numéros.
+      const names = new Set(), items = [...found.values()].filter(p => !names.has(p.name) && names.add(p.name)).sort((a, b) => year(b) - year(a));
+      log(`replay: ${items.length} playlists (${each.map(e => e.length).join(' + ')}), all time ${every(items) ? 'yes' : 'no'}`);
+      put({ replay: items });
+    };
+    await Promise.all([
+      quiet('profile', api('/v1/me/social-profile')).then(r => { const a = r?.data?.[0]?.attributes; if (a?.name) put({ profile: { name: a.name, handle: a.handle || '', img: art(a.artwork, 200), link: /^https:\/\/music\.apple\.com\//.test(a.url || '') ? a.url : '' } }); }),
+      quiet('recent', Promise.all([0, 10].map(offset => api('/v1/me/recent/played', { limit: 10, offset }))).then(r => put({ recent: list(r.flatMap(x => x.data || [])) }))),
+      quiet('added', api('/v1/me/library/recently-added', { limit: 20 }).then(r => put({ added: list(r.data) }))),
+      reco.then(r => { if (r) put({ rows: r.filter(g => g.title && !/recent/.test(g.kind) && !g.data.some(x => isReplay(x.id))).map(g => ({ title: g.title, items: list(g.data).slice(0, 12) })).filter(g => g.items.length > 1).slice(0, 8) }); }),
+      replay()]);
+    if (!ok()) return;
+    if (Object.keys(got).length) { mine = got; mineAt = Date.now(); }
+    send({ t: 'me', done: true });
+  }
+
   async function playNext(id) {
     const s = pick(id);
     if (!s || !playable(s)) { fail('This song is no longer available.'); return; }
@@ -368,6 +475,8 @@
         case 'lyrics': await lyrics(); break;
         case 'queue': queue(); break;
         case 'artist': await artistsOf(m.id); break;
+        case 'album': await albumOf(m.id); break;
+        case 'me': await me(); break;
         case 'jump': if (Number.isInteger(m.n) && it) await jump(m.n, m.id); break;
         case 'playNext': await playNext(m.id); break;
         case 'addTo': await addTo(m.id, m.to, typeof m.name === 'string' ? m.name : ''); break;
@@ -391,7 +500,7 @@
       if (!mk) { setStatus(Date.now() - since > 30000 ? 'broken' : 'loading'); continue; }
       if (mk.isAuthorized) {
         if (!ready) { ready = true; setStatus('ready'); playlists(); }
-      } else if (ready || Date.now() - since > 5000) { if (ready) { loaded.clear(); favs.clear(); results = []; pending = null; } ready = false; setStatus('signedOut'); }
+      } else if (ready || Date.now() - since > 5000) { if (ready) { loaded.clear(); favs.clear(); results = []; pending = null; mine = null; owned = null; asked++; } ready = false; setStatus('signedOut'); }
       else setStatus('loading');
       state(); if (ready) guard();
     }

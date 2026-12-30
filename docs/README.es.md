@@ -29,7 +29,7 @@
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="step-3.jpg" alt=""><br><b>3.</b> Haz clic en CoverDock en la barra y luego en <b>Sign in</b> (iniciar sesión). La sesión se inicia en la página de Apple.</td>
-<td width="50%" valign="top"><img src="step-4.jpg" alt=""><br><b>4.</b> Elige una playlist y dale a reproducir. Eso es todo. Para verlo en español: <b>Settings > Language</b>.</td>
+<td width="50%" valign="top"><img src="step-4.jpg" alt=""><br><b>4.</b> Elige una playlist y dale a reproducir. CoverDock también te pregunta si quieres iniciarlo con Windows. Para verlo en español: <b>Settings > Language</b>.</td>
 </tr>
 </table>
 
@@ -38,11 +38,15 @@
 <table>
 <tr>
 <td width="50%" valign="top"><img src="taskbar.jpg" alt=""><h3>Siempre ahí, sin estorbar</h3>Portada, canción y artista en la barra. Pasa el ratón para ver los botones, usa la rueda para el volumen y arrástralo para moverlo.</td>
-<td width="50%" valign="top"><img src="playlists.jpg" alt=""><h3>Tus playlists a un clic</h3>Abre el panel, elige una canción y ciérralo haciendo clic en otro sitio.</td>
+<td width="50%" valign="top"><img src="home.jpg" alt=""><h3>Un inicio para tu música</h3>Tus playlists, lo que escuchaste hace poco, radios de artistas y lo que Apple elige para ti, en un panel pequeño.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="lyrics.jpg" alt=""><h3>La letra, a tiempo</h3>Sincronizada con la música. Haz clic en una línea para ir a ella.</td>
-<td width="50%" valign="top"><img src="search.jpg" alt=""><h3>Busca en todo Apple Music</h3>Canciones, artistas y álbumes, desde el mismo panel.</td>
+<td width="50%" valign="top"><img src="replay.jpg" alt=""><h3>Tus playlists Replay</h3>Todos tus años, más All Time, junto a tu perfil.</td>
+<td width="50%" valign="top"><img src="lyrics.jpg" alt=""><h3>Letras que siguen la canción</h3>Sincronizadas con la música. Haz clic en una línea para ir a ella.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="card.jpg" alt=""><h3>La letra en una imagen</h3>Elige unas líneas y tendrás una tarjeta con la portada, lista para pegar en un post.</td>
+<td width="50%" valign="top"><img src="search.jpg" alt=""><h3>Busca en todo Apple Music</h3>Canciones, artistas y álbumes. Abre un artista para ver sus canciones principales y sus álbumes.</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="customize.jpg" alt=""><h3>A tu gusto</h3>Colores, fondo, tamaño, botones, dos vistas y dos logos. En inglés, francés o español.</td>
@@ -50,23 +54,69 @@
 </tr>
 </table>
 
-## Gestos útiles
+## Cómo se hace
+
+### En la barra de tareas
 
 | Quieres | Haz esto |
 | --- | --- |
-| Abrir o cerrar el panel | Haz clic en CoverDock en la barra |
+| Abrir o cerrar el panel | Haz clic en CoverDock |
+| Cambiar el volumen | Usa la rueda del ratón encima |
 | Moverlo | Arrástralo por la barra |
-| Cambiar el volumen | Rueda del ratón encima |
-| Copiar el enlace | Pasa el ratón por la portada, o **Ctrl+C** en el panel |
 | Abrir los ajustes | Clic derecho encima |
 | Salir | Clic derecho en el icono junto al reloj y **Salir de CoverDock** |
-| Ver lo que sigue | El botón **A continuación**, bajo el reproductor |
-| Reproducir después, añadir a una playlist, copiar el enlace | Clic derecho en una canción |
-| Ver más de un artista | Haz clic en su nombre, bajo el título |
+
+### En el reproductor
+
+| Quieres | Haz esto |
+| --- | --- |
+| Abrir el álbum de la canción | Haz clic en el título |
+| Abrir el artista | Haz clic en su nombre |
+| Volver a la playlist o al álbum que suena | Haz clic en su nombre, arriba del todo |
 | Añadir a favoritos | La estrella junto al título |
-| Usar atajos en cualquier app o juego | Ajustes, **Atajos en todas partes** |
-| Verlo mientras juegas | Ajustes, **Visible en pantalla completa** (juego en ventana sin bordes) |
-| Quitar el estado de Discord | Ajustes, **Mostrar la canción actual** |
+| Reproducir después, añadir a una playlist, ver el álbum o el artista | El botón **•••**, o clic derecho en una canción |
+| Copiar el enlace de la canción | Pasa el ratón por la portada, o **Ctrl+C** |
+| Ver lo que sigue | El botón **A continuación**, bajo el reproductor |
+
+### En tu música
+
+| Quieres | Haz esto |
+| --- | --- |
+| Abrir Inicio | La casita, bajo el reproductor |
+| Ver todas tus playlists | Desde Inicio, haz clic en **Tus playlists** |
+| Ver tu perfil y todos tus Replay | Desde Inicio, haz clic en tu foto, arriba |
+| Poner la radio de un artista | Haz clic en una portada con ▶ en Inicio |
+| Desplazar una fila de portadas | Arrástrala con el ratón |
+| Compartir la letra en una imagen | Abre la letra y pulsa **Compartir la letra** |
+
+### En los ajustes
+
+| Quieres | Haz esto |
+| --- | --- |
+| Iniciarlo con Windows | **Iniciar con Windows** |
+| Verlo mientras juegas | **Visible en pantalla completa** (juego en ventana sin bordes) |
+| Mostrar solo la portada | **Solo la portada en la barra** |
+| Cambiar colores, tamaño y botones | **Personalizar colores y barra** |
+| Quitar el estado de Discord | **Mostrar la canción actual** |
+## Atajos
+
+En todas partes, con **Atajos en todas partes** activado en los ajustes:
+
+| Atajo | Qué hace |
+| --- | --- |
+| **Ctrl+Alt+↑** | Abrir o cerrar el panel |
+| **Ctrl+Alt+P** | Reproducir o pausar |
+| **Ctrl+Alt+→** | Canción siguiente |
+| **Ctrl+Alt+←** | Canción anterior |
+| **Ctrl+Alt+↓** | Añadir a favoritos o quitar |
+
+En el panel:
+
+| Atajo | Qué hace |
+| --- | --- |
+| **Espacio** | Reproducir o pausar |
+| **Ctrl+C** | Copiar el enlace de la canción |
+| **Esc** | Volver atrás y luego cerrar el panel |
 
 ## Conviene saber
 
@@ -74,6 +124,66 @@
 - **Privacidad.** CoverDock nunca lee tu contraseña ni te rastrea. Tu sesión y tus ajustes se quedan en tu PC, en `%LOCALAPPDATA%\CoverDock`. Se comunica con Apple, con la app de Discord de tu PC si está abierta, y con GitHub una vez al día para saber si hay una versión nueva (se puede desactivar).
 - **El estado de Discord** está activado por defecto. Quien ve tu estado ve tu canción. CoverDock te avisa la primera vez, antes de compartir nada.
 - **¿Algo falla?** Ajustes, **Copiar diagnóstico**, y pégalo en una [issue](../../../issues). Contiene horas y códigos de error, no tus canciones ni tu cuenta.
+
+## Preguntas
+
+<details>
+<summary><b>¿Necesito la app de Apple Music?</b></summary>
+
+No. Solo necesitas una suscripción a Apple Music y CoverDock.
+
+</details>
+
+<details>
+<summary><b>¿Por qué me avisa Windows o mi antivirus?</b></summary>
+
+CoverDock no está firmado, porque un certificado se paga cada año. Windows todavía no conoce el archivo, así que avisa. Un antivirus también puede equivocarse con una versión nueva.
+
+Si el tuyo bloquea CoverDock, no lo fuerces. Dímelo en una [issue](../../../issues) con el nombre de la alerta. Todo el código está aquí: también puedes leerlo y compilar la app.
+
+</details>
+
+<details>
+<summary><b>¿Cómo se actualiza?</b></summary>
+
+CoverDock te avisa cuando sale una versión. Ciérralo, cambia `CoverDock.exe` por el archivo nuevo y ábrelo. Tu sesión se mantiene.
+
+</details>
+
+<details>
+<summary><b>No se inicia con Windows</b></summary>
+
+Abre los ajustes y revisa **Iniciar con Windows**. Guarda `CoverDock.exe` en una carpeta que no vacíes: si lo borras o lo mueves, Windows no lo encuentra. Después de moverlo, ábrelo una vez. Windows también puede tardar un minuto o dos en abrir las apps.
+
+</details>
+
+<details>
+<summary><b>¿Tiene Lossless o Dolby Atmos?</b></summary>
+
+No. El sonido es el del reproductor web de Apple, que no ofrece ninguno de los dos.
+
+</details>
+
+<details>
+<summary><b>¿Por qué usa unos cientos de MB de memoria?</b></summary>
+
+Ejecuta el reproductor web de Apple en segundo plano, como una pestaña del navegador. Es lo que reproduce la música.
+
+</details>
+
+<details>
+<summary><b>¿Funciona con Spotify o en Mac?</b></summary>
+
+No, solo con Apple Music en Windows 10 y 11.
+
+</details>
+
+<details>
+<summary><b>¿Cómo lo quito?</b></summary>
+
+Desactiva **Iniciar con Windows**, haz clic en **Cerrar sesión** y sal. Borra `CoverDock.exe` y la carpeta `%LOCALAPPDATA%\CoverDock`. No queda nada más, salvo las imágenes guardadas en **Imágenes > CoverDock**.
+
+</details>
 
 ---
 

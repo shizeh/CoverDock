@@ -117,6 +117,8 @@ pub struct Settings {
     pub shortcuts: bool,
     /// Prévenir quand une nouvelle version existe.
     pub updates: bool,
+    /// « Non » au lancement avec Windows : on ne repose pas la question.
+    pub startup_declined: bool,
     pub volume: f64,
     /// Espace entre le lecteur et l'horloge, en pixels à 100 %. Jamais déplacé : à gauche.
     pub offset: Option<f64>,
@@ -135,7 +137,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { lang: Lang::En, view: View::A, theme: Theme::System, media_keys: true, solo: false, float: false, shortcuts: false, updates: true, volume: 0.6, offset: None, last: None, look: Look::default(), night_logo: true, discord: true, discord_told: false, discord_id: String::new() }
+        Self { lang: Lang::En, view: View::A, theme: Theme::System, media_keys: true, solo: false, float: false, shortcuts: false, updates: true, startup_declined: false, volume: 0.6, offset: None, last: None, look: Look::default(), night_logo: true, discord: true, discord_told: false, discord_id: String::new() }
     }
 }
 

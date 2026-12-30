@@ -12,6 +12,15 @@ window.mk={isAuthorized:false,nowPlayingItem:null,nowPlayingItemIndex:-1,playbac
   if(p.startsWith('/v1/me/ratings/')){const v=(window.rated??=new Set(['77'])).has(q.ids); return v?ok({data:[{attributes:{value:1}}]}):no(404)}
   if(p==='/v1/me/favorites'){const id=q['ids[songs]']||q['ids[library-songs]']; if(!o||!['POST','DELETE'].includes(o.method)) return no(405); if(window.favko) return no(403); rated[o.method==='POST'?'add':'delete'](id); if(window.favempty) throw new SyntaxError('empty'); return {status:202}}
   if(o?.method==='POST'&&p.endsWith('/tracks')){ if(p.includes('p.ferme')) return no(403); (window.put??=[]).push([p,o.body]); return {status:204} }
+  const R=(id,name)=>({id,type:'playlists',attributes:name&&{name,artwork:{url:'https://a/{w}x{h}{c}.{f}'}}});
+  if(p==='/v1/me/social-profile') return window.nome?no(403):ok({data:[{type:'social-profiles',attributes:{name:'Moi',handle:'moi',url:'https://music.apple.com/profile/moi'}}]});
+  if(p==='/v1/me/music-summaries/search') return window.nome||q.period!=='year'&&!window.tout?no(400):window.tout?ok({data:[{id:'all-time',type:'music-summaries',relationships:{playlist:{data:[R('pl.rp-all','Replay All Time')]}}},{id:'year-2025',type:'music-summaries',relationships:{playlist:{data:[R('pl.rp-2025','Replay 2025')]}}}]}):ok({results:{'music-summaries':{data:[2024,2025].map(y=>({id:'year-'+y,type:'music-summaries',relationships:{playlist:{data:[R('pl.rp-'+y,y===2024?'':'Replay '+y)]}}}))}}});
+  if(p==='/v1/catalog/fr/playlists/pl.rp-2024') return ok({data:[R('pl.rp-2024','Replay 2024')]});
+  if(p==='/v1/me/recommendations/r1/contents') return ok({data:[R('pl.rp-all','Replay All Time'),R('pl.rp-2023','Replay 2023')]});
+  if(p==='/v1/me/recommendations') return window.nome?no(403):q.name?no(400):ok({data:[{attributes:{title:{stringForDisplay:'Replay'}},relationships:{contents:{next:'/v1/me/recommendations/r1/contents?offset=1',data:[R('pl.rp-2025','Replay 2025')]}}},{attributes:{title:{stringForDisplay:'Pour toi'}},relationships:{contents:{data:[R('pl.pm-1','Mix'),{id:'8',type:'albums',attributes:{name:'Al'}},{id:'ra.1',type:'stations',attributes:{name:'Radio'}}]}}}]});
+  if(p==='/v1/me/recent/played') return window.nome?no(403):q.limit>10?no(400):ok({data:q.offset?[]:[{id:'l.3',type:'library-albums',attributes:{name:'Mien'}},{id:'ra.2',type:'stations',attributes:{name:'R'}}]});
+  if(p==='/v1/me/library/recently-added') return window.nome?no(403):ok({data:[{id:'p.8',type:'library-playlists',attributes:{name:'Neuve'}}]});
+  if(p.endsWith('/songs/77/albums')) return ok({data:[{id:'55',type:'albums',attributes:{name:'Blonde'}}]}); if(p==='/v1/me/library/songs/i.7/albums') return ok({data:[{id:'l.9',type:'library-albums',attributes:{name:'Perso'}}]}); if(p.endsWith('/albums')) return no(404);
   if(p.endsWith('/library/playlists')) return ok({data:[{id:'p.1',attributes:{name:'<b>Une</b>'}},{id:'p.vide',attributes:{name:'Vide'}}]});
   if(p.includes('p.vide')) return no(404);
   if(p.includes('p.ko')) return no(403);
@@ -21,7 +30,7 @@ window.mk={isAuthorized:false,nowPlayingItem:null,nowPlayingItemIndex:-1,playbac
   if(p.endsWith('/songs/77/artists')) return ok({data:[{id:'5',attributes:{name:'X',url:'https://music.apple.com/fr/artist/x/5'}},{id:'6',attributes:{name:'Y'}}]}); if(p.endsWith('/artists')) return no(404);
   if(p.endsWith('/view/top-songs')) return ok({data:T(3)}); if(p.includes('/view/')) return ok({data:[{id:'5',attributes:{name:'Disque'}}]});
   return ok({results:{songs:{data:[{id:'77',attributes:{name:'S',artistName:'X Y',playParams:{}}},{id:'78',attributes:{name:'S2',playParams:{}}}]},artists:{data:[{id:'9',attributes:{name:'Artiste'}}]}}})}},
- async setQueue(q){mk.calls.push(['setQueue',q.items.length,q.startWith]); mk.queue.items=[...q.items]; mk.nowPlayingItemIndex=q.startWith; mk.nowPlayingItem=q.items[q.startWith]},
+ async setQueue(q){ if(q.station){ mk.calls.push(['station',q.station]); if(q.station==='ra.ko') throw {name:'X'}; mk.queue.items=[{id:'901',attributes:{name:'Radio 1',playParams:{}}}]; mk.nowPlayingItemIndex=0; mk.nowPlayingItem=mk.queue.items[0]; return }mk.calls.push(['setQueue',q.items.length,q.startWith]); mk.queue.items=[...q.items]; mk.nowPlayingItemIndex=q.startWith; mk.nowPlayingItem=q.items[q.startWith]},
  async playNext(q){mk.queue.items.splice(mk.nowPlayingItemIndex+1,0,...q.items)}, async playLater(q){mk.queue.items.push(...q.items)},
  async play(){mk.calls.push('play');mk.ps=2}, async pause(){mk.ps=3}, async skipToNextItem(){mk.calls.push('next')}, async skipToPreviousItem(){mk.calls.push('prev')},
  async seekToTime(s){mk.currentPlaybackTime=s; mk.calls.push(['seek',s])}, async changeToMediaAtIndex(i){mk.calls.push(['change',i]); mk.nowPlayingItemIndex=i; mk.nowPlayingItem=mk.queue.items[i]}};
@@ -83,6 +92,20 @@ def main():
         assert last('state')['link'] == 'https://music.apple.com/fr/song/77'; assert last('state')['artistLink'] == 'https://music.apple.com/fr/artist/x/5'; cmd(t='lyrics'); assert last('lyrics') == dict(t='lyrics', id='77', ttml='<tt/>')
         cmd(t='artist', id='77'); assert [x['id'] for x in last('artist')['items']] == ['artist.5', 'artist.6'] and last('artist')['id'] == '77'
         cmd(t='artist', id='i.7'); print('artiste sans fiche :', last('artist')['id'], last('error'))
+        # Album d'un titre, page « Toi », Replay venu de plusieurs endroits, tout refusé.
+        cmd(t='album', id='77'); assert last('album')['items'][0]['id'] == 'album.55'; cmd(t='album', id='i.7'); assert last('album')['items'][0]['id'] == 'l.9'
+        n = ev("sent.filter(m=>m.t==='album').length"); cmd(t='album', id='i.8'); assert ev("sent.filter(m=>m.t==='album').length") == n and 'album' in last('error')['msg']
+        me = lambda k: ev(f"sent.filter(m=>m.t==='me'&&m.{k}).pop()?.{k}")
+        cmd(t='me'); pg.wait_for_timeout(100); assert me('done') and me('profile')['name'] == 'Moi'; assert [x['name'] for x in me('replay')] == ['Replay All Time', 'Replay 2025', 'Replay 2024', 'Replay 2023'], me('replay')
+        assert [x['id'] for x in me('recent')] == ['l.3', 'ra.2'] and [x['id'] for x in me('added')] == ['p.8'] and [(r['title'], [x['id'] for x in r['items']]) for r in me('rows')] == [('Pour toi', ['pl.pm-1', 'album.8', 'ra.1'])]
+        n = ev('mk.calls.length'); cmd(t='me'); assert ev('mk.calls.length') == n and last('me')['replay']
+        cmd(t='tracks', id='pl.rp-all'); assert ev("mk.calls.some(c=>c[0]==='/v1/catalog/fr/playlists/pl.rp-all/tracks')"); cmd(t='tracks', id='l.9'); assert ev("mk.calls.some(c=>c[0]==='/v1/me/library/albums/l.9/tracks')")
+        keep = "[mk.queue.items,mk.nowPlayingItemIndex,mk.nowPlayingItem]"; ev(f"window.keep={keep};0")
+        cmd(t='play', id='ra.1', name='Radio X'); s = last('state'); assert s['playing'] and not s['loading'] and s['name'] == 'Radio 1' and s['context'] == dict(id='ra.1', name='Radio X') and last('last')['playlist']['id'] == 'ra.1'; assert not ev("mk.calls.some(c=>String(c[0]).includes('ra.1/tracks'))")
+        cmd(t='play', id='ra.ko', name='KO'); assert last('error')['name'] == 'KO' and not last('state')['loading']
+        ev("[mk.queue.items,mk.nowPlayingItemIndex,mk.nowPlayingItem]=keep;0")
+        ev('window.tout=1;sent.length=0'); pg.clock.run_for(601000); cmd(t='me'); pg.wait_for_timeout(80); assert [x['id'] for x in me('replay')] == ['pl.rp-all', 'pl.rp-2025']; ev('window.tout=0')
+        ev('window.nome=1'); pg.clock.run_for(601000); ev('sent.length=0'); pg.evaluate("__coverdock.cmd({t:'me'});0"); pg.wait_for_timeout(50); pg.clock.run_for(5000); pg.wait_for_timeout(50); assert me('done') and me('replay') == [] and not me('profile') and not last('error'); ev("window.nome=0;last=''"); cmd(t='search', n=6, q='x'); cmd(t='again')
         # Favoris : lu, retiré, remis, refusé par Apple, réponse vide.
         assert last('state')['fav'] is True
         cmd(t='favorite', id='77', on=False); assert last('state')['fav'] is False and last('favorited')['on'] is False and not ev("rated.has('77')")

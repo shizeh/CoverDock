@@ -3,24 +3,37 @@
 <div id="bg" aria-hidden="true"></div>
 <main>
 <section id="now">
-  <header><button id="nowBack" class="i" aria-label="Back to playlists" data-icon="down"></button><button id="nowFind" class="i" aria-label="Search" data-icon="find"></button><span id="from"></span><button class="i set" aria-label="Settings" data-icon="gear"></button></header>
+  <header><button id="nowBack" class="i" aria-label="Back to playlists" data-icon="down"></button><button id="nowFind" class="i" aria-label="Search" data-icon="find"></button><button id="from" disabled></button><button class="i set" aria-label="Settings" data-icon="gear"></button></header>
   <div id="cover"><div id="big" class="art" data-icon="note"></div><button id="share" aria-label="Copy song link" title="Copy link (Ctrl+C)" data-icon="link" hidden></button></div>
-  <div id="lyrics" tabindex="0" aria-label="Lyrics"><div id="lines"></div></div>
-  <div class="ttl" id="song"><div><h1 id="name">Nothing playing</h1><button id="artist" disabled>Pick a playlist</button></div><button id="fav" class="i" aria-pressed="false" data-icon="star" hidden></button><button id="more" class="i" aria-label="More" title="More" data-icon="dots" hidden></button></div>
+  <div id="lyrics" tabindex="0" aria-label="Lyrics"><div id="lines"></div></div><button id="quote" hidden><span data-icon="quote"></span><b>Share lyrics</b></button>
+  <div class="ttl" id="song"><div><h1><button id="name" disabled>Nothing playing</button></h1><button id="artist" disabled>Pick a playlist</button></div><button id="fav" class="i" aria-pressed="false" data-icon="star" hidden></button><button id="more" class="i" aria-label="More" title="More" data-icon="dots" hidden></button></div>
   <input id="seek" type="range" min="0" max="1" value="0" aria-label="Position"><div class="time"><span id="pos">0:00</span><span id="rest">0:00</span></div>
   <div class="main"><button class="prev" aria-label="Previous" data-icon="prev"></button><button class="toggle" aria-label="Play" data-icon="play"></button><button class="next" aria-label="Next" data-icon="next"></button></div>
   <div class="vol"><span data-icon="low"></span><input id="vol" type="range" min="0" max="100" value="60" aria-label="Volume"><span data-icon="loud"></span></div>
-  <div class="modes"><button id="shuffle" class="i" aria-label="Shuffle" aria-pressed="false" data-icon="shuffle"></button><button id="repeat" class="i" aria-label="Repeat" aria-pressed="false" data-icon="repeat"></button><button id="words" class="i" aria-label="Lyrics" aria-pressed="false" data-icon="words"></button><button id="next" class="i" aria-label="Up next" title="Up next" data-icon="queue"></button><button id="lib" class="i" aria-label="Playlists" data-icon="list"></button></div>
+  <div class="modes"><button id="shuffle" class="i" aria-label="Shuffle" aria-pressed="false" data-icon="shuffle"></button><button id="repeat" class="i" aria-label="Repeat" aria-pressed="false" data-icon="repeat"></button><button id="words" class="i" aria-label="Lyrics" aria-pressed="false" data-icon="words"></button><button id="next" class="i" aria-label="Up next" title="Up next" data-icon="queue"></button><button id="lib" class="i" aria-label="Home" title="Home" data-icon="home"></button></div>
 </section>
 <section id="library">
-  <header><button id="libBack" class="i" aria-label="Back to the current song" data-icon="back"></button><h2 id="libName">Playlists</h2><button class="i set" aria-label="Settings" data-icon="gear"></button></header>
+  <header><button id="libBack" class="i" aria-label="Back to the current song" data-icon="back"></button><h2 id="libName">Playlists</h2><button id="you" aria-label="Your profile and Replay" title="Your profile and Replay"><span id="youArt" class="art" data-icon="person"></span></button><button class="i set" aria-label="Settings" data-icon="gear"></button></header>
   <label class="find"><span data-icon="find"></span><input id="q" type="search" placeholder="Artists, songs, albums" aria-label="Search for an artist, song, album or playlist" autocomplete="off" spellcheck="false"></label>
-  <div class="scroll"><h3 id="artistsTitle" hidden>Artists</h3><div id="artists" class="strip"></div><h3 id="songsTitle" hidden>Songs</h3><div id="songs"></div><h3 id="albumsTitle" hidden>Albums</h3><div id="albums" class="strip"></div><h3 id="listsTitle" hidden>Your playlists</h3><div id="lists" class="grid"></div><p id="libMsg" class="msg" aria-live="polite"></p></div>
+  <div class="scroll"><div id="home"></div><h3 id="artistsTitle" hidden>Artists</h3><div id="artists" class="strip"></div><h3 id="songsTitle" hidden>Songs</h3><div id="songs"></div><h3 id="albumsTitle" hidden>Albums</h3><div id="albums" class="strip"></div><h3 id="listsTitle" hidden>Your playlists</h3><div id="lists" class="grid"></div><p id="libMsg" class="msg" aria-live="polite"></p></div>
+</section>
+<section id="me">
+  <header><button id="meBack" class="i" aria-label="Back" data-icon="back"></button><h2>You</h2><button class="i set" aria-label="Settings" data-icon="gear"></button></header>
+  <div class="scroll"><div id="who" hidden><span id="whoArt" class="art" data-icon="person"></span><div><b id="whoName"></b><span id="whoHandle"></span></div><button id="whoLink" class="i" aria-label="Copy profile link" title="Copy profile link" data-icon="link" hidden></button></div><div id="shelves"></div><p id="meMsg" class="msg" aria-live="polite"></p></div>
 </section>
 <section id="playlist">
   <header><button id="plBack" class="i" aria-label="Back" data-icon="back"></button><h2 id="plName"></h2></header>
   <div class="acts"><button id="plPlay"><span data-icon="play"></span>Play</button><button id="plShuffle"><span data-icon="shuffle"></span>Shuffle</button></div>
   <div class="scroll"><div id="discs" class="strip"></div><div id="tracks"></div><p id="plMsg" class="msg" aria-live="polite"></p></div>
+</section>
+<section id="pick">
+  <header><button id="pkBack" class="i" aria-label="Back to the current song" data-icon="back"></button><h2>Pick the lines</h2></header>
+  <div class="scroll"><div id="choices"></div></div>
+  <footer><span id="picked" aria-live="polite"></span><button id="pkNext" class="cta">Create image</button></footer>
+</section>
+<section id="card">
+  <header><button id="cdBack" class="i" aria-label="Back to the lyrics" data-icon="back"></button><h2>Your image</h2></header>
+  <div class="scroll"><img id="shot" alt=""><button id="cdPost" class="cta">Post on X</button><p class="msg" id="cdHow">The image is copied for you. In your post, press Ctrl+V.</p><div class="two"><button id="cdCopy">Copy image</button><button id="cdSave">Save</button></div></div>
 </section>
 <section id="queue">
   <header><button id="quBack" class="i" aria-label="Back to the current song" data-icon="back"></button><h2>Up next</h2></header>
@@ -82,7 +95,8 @@
 <div id="mini"><button id="miniOpen" aria-label="Show the current song"><span id="miniArt" class="art" data-icon="note"></span><span class="txt"><span id="miniName"></span><span id="miniArtist"></span></span></button><button class="toggle i" aria-label="Play" data-icon="play"></button><button class="next i" aria-label="Next" data-icon="next"></button></div>
 <section id="gate"><button class="i set" aria-label="Settings" data-icon="gear"></button><img class="logo" src="logo-night.svg" alt=""><h2 id="gateTitle"></h2><p id="gateText"></p><button id="gateBtn" class="cta"></button></section>
 </main>
-<div id="note" role="status" hidden><p>Your music shows in your Discord status</p><div><button id="noteOff">Turn off</button><button id="noteOk" class="cta">OK</button></div></div>
+<div id="boot" class="note" role="status" hidden><p>Start CoverDock with Windows?</p><small>Then keep CoverDock.exe where it is, so Windows can find it.</small><div><button id="bootNo">No</button><button id="bootYes" class="cta">Yes</button></div></div>
+<div id="note" class="note" role="status" hidden><p>Your music shows in your Discord status</p><div><button id="noteOff">Turn off</button><button id="noteOk" class="cta">OK</button></div></div>
 <div id="menu" role="menu" hidden></div>
 <div id="toast" role="status"></div>
 <script src="i18n.js"></script><script src="common.js"></script><script src="panel.js"></script></body></html>
