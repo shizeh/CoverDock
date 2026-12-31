@@ -16,6 +16,8 @@
 
 <sub>Gratis y de código abierto · Windows 10 y 11 · Requiere suscripción a Apple Music</sub>
 
+<sub><a href="#preguntas">¿Aviso del antivirus? Lee esto primero</a></sub>
+
 </div>
 
 ---
@@ -144,7 +146,13 @@ No. Solo necesitas una suscripción a Apple Music y CoverDock.
 
 CoverDock no está firmado, porque un certificado se paga cada año. Windows todavía no conoce el archivo, así que avisa. Un antivirus también puede equivocarse con una versión nueva.
 
-Si el tuyo bloquea CoverDock, no lo fuerces. Dímelo en una [issue](../../../issues) con el nombre de la alerta. Todo el código está aquí: también puedes leerlo y compilar la app.
+Con Microsoft Defender, un nombre que termina en `!ml`, como `Trojan:Win32/Wacatac.B!ml`, es una estimación automática, no un virus reconocido. Puede ser un error, pero no permitas el archivo solo porque lo diga esta página:
+
+1. Déjalo bloqueado o en cuarentena.
+2. Comprueba que lo descargaste de [esta página](../../../releases/latest), y de ningún otro sitio.
+3. Dímelo en una [issue](../../../issues) con el nombre de la alerta y tu versión de CoverDock, para que lo comunique a Microsoft.
+
+También puedes comparar tu archivo con el publicado: ejecuta `Get-FileHash CoverDock.exe` en PowerShell y comprueba que el resultado es igual al SHA-256 que aparece junto al archivo en la release. Todo el código está aquí: también puedes leerlo y compilar la app.
 
 </details>
 
