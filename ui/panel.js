@@ -364,6 +364,7 @@ document.querySelectorAll('.set').forEach(b => { b.onclick = () => { before = sc
 $('setBack').onclick = () => go(before || home());
 addEventListener('keydown', e => {
   if (e.ctrlKey && e.key === 'c' && st.link && !/^INPUT$/.test(document.activeElement?.tagName)) { e.preventDefault(); $('share').click(); return; }
+  if (e.key === 'Escape' && !$('sure').hidden) { $('byeNo').click(); return; }
   if (e.key === 'Escape' && !$('menu').hidden) { closeMenu(); return; }
   if (/^Arrow(Up|Down)$/.test(e.key) && !$('menu').hidden) { e.preventDefault(); const a = [...$('menu').querySelectorAll('button')], i = a.indexOf(document.activeElement); a.at((i + (e.key === 'ArrowDown' ? 1 : -1) + a.length) % a.length)?.focus(); return; }
   if (e.key === 'Escape') {
@@ -374,6 +375,11 @@ addEventListener('keydown', e => {
     else if (screen === 'settings') $('setBack').click(); else if (screen === 'playlist') $('plBack').click(); else if (screen === 'me') go('library'); else if (screen === 'queue' || screen === 'pick') go('now'); else if (screen === 'card') go('pick'); else go(home());
   } else if (e.key === ' ' && !/^(BUTTON|INPUT)$/.test(document.activeElement?.tagName)) { e.preventDefault(); post({ t: 'toggle' }); }
 });
+
+// Par-dessus un jeu, le panneau n'a pas le clavier : il le demande seulement pour écrire.
+$('gameX').onclick = () => post({ t: 'closePanel' });
+const typing = () => { if (B.classList.contains('game')) post({ t: 'typing' }); };
+addEventListener('pointerdown', e => { if (e.target.matches?.('input:not([type=checkbox],[type=radio],[type=range])') || e.target.closest?.('#nowFind')) typing(); }, true);
 
 // ---- Réglages ----
 document.querySelectorAll('[name=view]').forEach(r => { r.onchange = () => { before = null; post({ t: 'setView', v: r.value }); }; });
@@ -391,6 +397,9 @@ $('diag').onclick = () => post({ t: 'copyLog' });
 $('fav').onclick = () => post({ t: 'favorite', id: st.id, on: st.fav !== true });
 $('share').onclick = () => copy(st.link, tr('Link copied.'));
 async function copy(text, done = tr('Diagnostics copied.')) { try { await navigator.clipboard.writeText(text); toast(done); } catch { toast(tr('Couldn’t copy. Try again.')); } }
+$('bye').onclick = () => { $('sure').hidden = false; $('byeNo').focus(); };
+$('byeNo').onclick = () => { $('sure').hidden = true; $('bye').focus(); };
+$('byeYes').onclick = () => { $('byeYes').disabled = true; post({ t: 'uninstall' }); };
 $('out').onclick = () => post({ t: 'signOut' });
 $('quit').onclick = () => post({ t: 'quit' });
 
@@ -473,9 +482,9 @@ window.__on = m => {
       document.querySelectorAll('[name=lang]').forEach(r => { r.checked = r.value === m.lang; });
       $('auto').checked = m.autostart; if (!m.askStartup) $('boot').hidden = true; $('keys').checked = m.mediaKeys; $('solo').checked = m.solo; $('float').checked = !!m.float; $('hot').checked = !!m.shortcuts; $('hotList').hidden = !m.shortcuts; $('upd').checked = !!m.updates;
       $('keysTaken').hidden = !(m.shortcuts && m.keysTaken); $('keysTaken').textContent = tr('Used by another app: {name}').replace('{name}', m.keysTaken || '');
-      $('newer').hidden = !m.newer; $('newer').firstElementChild.textContent = tr('CoverDock {name} is out').replace('{name}', m.newer || ''); B.classList.toggle('fresh', !!m.newer); document.querySelectorAll('[name=logo]').forEach(r => { r.checked = (r.value === 'night') === !!m.nightLogo; }); document.querySelector('.logo').src = m.nightLogo ? 'logo-night.svg' : 'logo-day.svg'; $('by').textContent = tr('Made by ') + m.author; $('ver').textContent = 'Version ' + m.version;
+      $('newer').hidden = !m.newer; $('newer').querySelector('b').textContent = tr('CoverDock {name} is out').replace('{name}', m.newer || ''); B.classList.toggle('fresh', !!m.newer); $('getNew').textContent = tr(m.updating ? 'Updating…' : m.direct ? 'Update' : 'Download'); $('getNew').disabled = !!m.updating; $('newHow').textContent = m.direct ? tr('CoverDock will restart.') : ''; document.querySelectorAll('[name=logo]').forEach(r => { r.checked = (r.value === 'night') === !!m.nightLogo; }); document.querySelector('.logo').src = m.nightLogo ? 'logo-night.svg' : 'logo-day.svg'; $('by').textContent = tr('Made by ') + m.author; $('ver').textContent = 'Version ' + m.version;
       $('links').replaceChildren(...(m.links || []).map((name, n) => { const b = el('button', '', tr(name)); b.onclick = () => post({ t: 'openLink', n }); return b; })); $('keysNote').hidden = !m.keysLater; route(); break;
-    case 'open': shown = true; askSoon(); askBoot(); tellDiscord(); B.classList.remove('off'); if (m.settings) { if (!['settings', 'look'].includes(screen)) before = screen; screen = 'settings'; $('settings').querySelector('.scroll').scrollTop = 0; } else if (['settings', 'look'].includes(screen)) screen = home(); route(); break;
+    case 'open': shown = true; $('sure').hidden = true; B.classList.toggle('game', !!m.game); askSoon(); askBoot(); tellDiscord(); B.classList.remove('off'); if (m.settings) { if (!['settings', 'look'].includes(screen)) before = screen; screen = 'settings'; $('settings').querySelector('.scroll').scrollTop = 0; } else if (['settings', 'look'].includes(screen)) screen = home(); route(); break;
     case 'queue': if (screen === 'queue') drawQueue(m); break;
     case 'cardArt': if (quote && m.url === quote.img) { quote.art = m.data; if (screen === 'card') redraw(); } break;
     case 'artist': case 'album': drawPage(m); break;

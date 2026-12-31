@@ -1,6 +1,7 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><title>CoverDock</title><link rel="stylesheet" href="panel.css">
 <body class="off" data-view="A" data-screen="now">
 <div id="bg" aria-hidden="true"></div>
+<div id="game"><span>Stays open until you close it</span><button id="gameX" aria-label="Close" title="Close">✕</button></div>
 <main>
 <section id="now">
   <header><button id="nowBack" class="i" aria-label="Back to playlists" data-icon="down"></button><button id="nowFind" class="i" aria-label="Search" data-icon="find"></button><button id="from" disabled></button><button class="i set" aria-label="Settings" data-icon="gear"></button></header>
@@ -42,7 +43,7 @@
 <section id="settings">
   <header><button id="setBack" class="i" aria-label="Back" data-icon="back"></button><h2>Settings</h2></header>
   <div class="scroll">
-    <div id="newer" hidden><b></b><button id="getNew" class="cta">Download</button></div>
+    <div id="newer" hidden><div><b></b><small id="newHow"></small></div><button id="getNew" class="cta">Download</button></div>
     <h3 id="lv">View</h3>
     <div class="views" role="radiogroup" aria-labelledby="lv">
       <label><input type="radio" name="view" value="A"><span class="mini a"><i></i><b></b><u></u></span>Big cover</label>
@@ -57,7 +58,7 @@
     <div class="seg" role="radiogroup" aria-labelledby="lg"><label><input type="radio" name="lang" value="en"><span lang="en">English</span></label><label><input type="radio" name="lang" value="fr"><span lang="fr">Français</span></label><label><input type="radio" name="lang" value="es"><span lang="es">Español</span></label></div>
     <h3>Windows</h3>
     <label class="row"><span>Cover only on the taskbar</span><input id="solo" type="checkbox" role="switch"></label>
-    <label class="row"><span>Stay visible in fullscreen<small>Over games and videos</small></span><input id="float" type="checkbox" role="switch"></label>
+    <label class="row"><span>Stay visible in fullscreen<small>If a game minimizes, switch it to borderless mode</small></span><input id="float" type="checkbox" role="switch"></label>
     <label class="row"><span>Start with Windows</span><input id="auto" type="checkbox" role="switch"></label>
     <label class="row"><span>Keyboard media keys<small id="keysNote" hidden>Applies next time CoverDock starts</small></span><input id="keys" type="checkbox" role="switch"></label>
     <label class="row"><span>Shortcuts everywhere<small id="keysTaken" hidden></small></span><input id="hot" type="checkbox" role="switch"></label>
@@ -66,7 +67,7 @@
     <h3>Discord</h3>
     <label class="row"><span>Show the current song<small id="dcSays"></small></span><input id="dc" type="checkbox" role="switch"></label>
     <div id="dcAsk"><input id="dcId" class="field" inputmode="numeric" maxlength="24" placeholder="Application ID" aria-label="Discord Application ID" autocomplete="off"><p class="hint">Create one for free at discord.com/developers. The app’s name is what shows in your status.</p></div>
-    <div class="end"><button id="diag">Copy diagnostics</button><button id="out">Sign out</button><button id="quit">Quit CoverDock</button></div>
+    <div class="end"><button id="diag">Copy diagnostics</button><button id="out">Sign out</button><button id="quit">Quit CoverDock</button><button id="bye">Uninstall CoverDock</button></div>
     <div id="about"><b id="by"></b><div id="links"></div><span id="ver" class="hint"></span></div>
   </div>
 </section>
@@ -97,6 +98,7 @@
 </main>
 <div id="boot" class="note" role="status" hidden><p>Start CoverDock with Windows?</p><small>Then keep CoverDock.exe where it is, so Windows can find it.</small><div><button id="bootNo">No</button><button id="bootYes" class="cta">Yes</button></div></div>
 <div id="note" class="note" role="status" hidden><p>Your music shows in your Discord status</p><div><button id="noteOff">Turn off</button><button id="noteOk" class="cta">OK</button></div></div>
+<div id="sure" class="note" role="alertdialog" aria-labelledby="sureT" hidden><p id="sureT">Uninstall CoverDock?</p><small>This signs you out and removes your settings. Images you saved stay in Pictures > CoverDock.</small><div><button id="byeNo">Cancel</button><button id="byeYes" class="cta">Uninstall</button></div></div>
 <div id="menu" role="menu" hidden></div>
 <div id="toast" role="status"></div>
 <script src="i18n.js"></script><script src="common.js"></script><script src="panel.js"></script></body></html>

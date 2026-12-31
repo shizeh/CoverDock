@@ -28,8 +28,12 @@ pub enum Ui {
     SetFloat { on: bool },
     SetShortcuts { on: bool },
     SetUpdates { on: bool },
-    /// Ouvre la page de téléchargement de CoverDock.
+    /// Installe la nouvelle version, ou ouvre sa page si ce n'est pas possible.
     GetUpdate,
+    /// Confirmé dans les réglages.
+    Uninstall,
+    /// Un champ de texte a besoin du clavier, par-dessus un jeu.
+    Typing,
     /// Paroles en image : la pochette, l'enregistrement, la page de X.
     CardArt { url: String },
     SaveCard { data: String, name: String },

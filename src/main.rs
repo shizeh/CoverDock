@@ -11,6 +11,8 @@ mod share;
 mod startup;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod update;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod uninstall;
 #[cfg(windows)]
 mod app;
 #[cfg(windows)]

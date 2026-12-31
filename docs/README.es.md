@@ -20,6 +20,11 @@
 
 ---
 
+> [!IMPORTANT]
+> **¿Ya usas CoverDock 1.3 o una versión anterior?** Actualiza a mano por última vez: [descarga la última versión](../../../releases/latest/download/CoverDock.exe), cierra CoverDock, cambia tu `CoverDock.exe` antiguo y abre el nuevo. Tu sesión se mantiene.
+>
+> Desde la 1.4, las actualizaciones se instalan con un clic desde los ajustes. Tu versión aparece al final de los ajustes.
+
 ## Para empezar
 
 <table>
@@ -94,7 +99,7 @@
 | Quieres | Haz esto |
 | --- | --- |
 | Iniciarlo con Windows | **Iniciar con Windows** |
-| Verlo mientras juegas | **Visible en pantalla completa** (juego en ventana sin bordes) |
+| Verlo mientras juegas | **Visible en pantalla completa**. Si el juego se minimiza, ponlo en ventana sin bordes |
 | Mostrar solo la portada | **Solo la portada en la barra** |
 | Cambiar colores, tamaño y botones | **Personalizar colores y barra** |
 | Quitar el estado de Discord | **Mostrar la canción actual** |
@@ -121,7 +126,7 @@ En el panel:
 ## Conviene saber
 
 - **No es oficial.** CoverDock usa music.apple.com en una ventana oculta, y la letra viene del mismo sitio. Apple no ofrece ni apoya este uso: un cambio por su parte puede romperlo.
-- **Privacidad.** CoverDock nunca lee tu contraseña ni te rastrea. Tu sesión y tus ajustes se quedan en tu PC, en `%LOCALAPPDATA%\CoverDock`. Se comunica con Apple, con la app de Discord de tu PC si está abierta, y con GitHub una vez al día para saber si hay una versión nueva (se puede desactivar).
+- **Privacidad.** CoverDock nunca lee tu contraseña ni te rastrea. Tu sesión y tus ajustes se quedan en tu PC, en `%LOCALAPPDATA%\CoverDock`. Se comunica con Apple, con la app de Discord de tu PC si está abierta, y con GitHub una vez al día para saber si hay una versión nueva (se puede desactivar). Una versión nueva solo se descarga si haces clic en **Actualizar**.
 - **El estado de Discord** está activado por defecto. Quien ve tu estado ve tu canción. CoverDock te avisa la primera vez, antes de compartir nada.
 - **¿Algo falla?** Ajustes, **Copiar diagnóstico**, y pégalo en una [issue](../../../issues). Contiene horas y códigos de error, no tus canciones ni tu cuenta.
 
@@ -146,7 +151,9 @@ Si el tuyo bloquea CoverDock, no lo fuerces. Dímelo en una [issue](../../../iss
 <details>
 <summary><b>¿Cómo se actualiza?</b></summary>
 
-CoverDock te avisa cuando sale una versión. Ciérralo, cambia `CoverDock.exe` por el archivo nuevo y ábrelo. Tu sesión se mantiene.
+Desde la 1.4, cuando CoverDock te avise de una versión nueva, abre los ajustes y haz clic en **Actualizar**. Descarga el archivo de esta página, lo comprueba y se reinicia. Tu sesión se mantiene.
+
+En una versión anterior, o si falla: cierra CoverDock, cambia `CoverDock.exe` por el archivo nuevo y ábrelo.
 
 </details>
 
@@ -181,7 +188,9 @@ No, solo con Apple Music en Windows 10 y 11.
 <details>
 <summary><b>¿Cómo lo quito?</b></summary>
 
-Desactiva **Iniciar con Windows**, haz clic en **Cerrar sesión** y sal. Borra `CoverDock.exe` y la carpeta `%LOCALAPPDATA%\CoverDock`. No queda nada más, salvo las imágenes guardadas en **Imágenes > CoverDock**.
+Al final de los ajustes, haz clic en **Desinstalar CoverDock**. También puedes hacerlo desde Windows, en **Configuración > Aplicaciones > Aplicaciones instaladas**. Se borran tu sesión y tus ajustes. Después borra `CoverDock.exe` si sigue ahí. Solo quedan las imágenes guardadas en **Imágenes > CoverDock**.
+
+Antes de la 1.4: desactiva **Iniciar con Windows**, cierra la sesión, sal y borra `CoverDock.exe` y la carpeta `%LOCALAPPDATA%\CoverDock`.
 
 </details>
 

@@ -20,6 +20,11 @@
 
 ---
 
+> [!IMPORTANT]
+> **Already using CoverDock 1.3 or older?** Update by hand one last time: [download the latest version](../../releases/latest/download/CoverDock.exe), quit CoverDock, replace your old `CoverDock.exe`, and open the new one. You stay signed in.
+>
+> From version 1.4 on, updates install in one click from the settings. Your version is shown at the bottom of the settings.
+
 ## Get started
 
 <table>
@@ -94,7 +99,7 @@
 | You want to | Do this |
 | --- | --- |
 | Start with Windows | **Start with Windows** |
-| Keep it visible over games | **Stay visible in fullscreen** (borderless mode) |
+| Keep it visible over games | **Stay visible in fullscreen**. If the game minimizes, switch it to borderless mode |
 | Show only the cover | **Cover only on the taskbar** |
 | Change colors, size and buttons | **Customize colors and taskbar** |
 | Turn off the Discord status | **Show the current song** |
@@ -121,7 +126,7 @@ In the panel:
 ## Good to know
 
 - **This is unofficial.** CoverDock plays through music.apple.com in a hidden window, and lyrics come from the same site. Apple doesn’t provide or support this, so a change on their side can break it at any time.
-- **Privacy.** CoverDock never reads your password and has no tracking. Your sign-in and settings stay on your PC, in `%LOCALAPPDATA%\CoverDock`. It talks to Apple, to the Discord app on your PC if it’s open, and to GitHub once a day to check for a new version (you can turn that off).
+- **Privacy.** CoverDock never reads your password and has no tracking. Your sign-in and settings stay on your PC, in `%LOCALAPPDATA%\CoverDock`. It talks to Apple, to the Discord app on your PC if it’s open, and to GitHub once a day to check for a new version (you can turn that off). A new version is only downloaded when you click **Update**.
 - **Discord status** is on by default. Anyone who can see your status can see your song. CoverDock tells you the first time, before anything is shared.
 - **Something wrong?** Go to Settings, click **Copy diagnostics**, and paste it in an [issue](../../issues). It holds times and error codes, not your songs or account.
 
@@ -146,7 +151,9 @@ If yours blocks CoverDock, don’t force it. Tell me in an [issue](../../issues)
 <details>
 <summary><b>How do I update?</b></summary>
 
-CoverDock tells you when a new version is out. Quit it, replace `CoverDock.exe` with the new file, and open it. You stay signed in.
+From 1.4 on, open the settings when CoverDock tells you a new version is out, and click **Update**. It downloads the file from this page, checks it, and restarts. You stay signed in.
+
+On an older version, or if that fails: quit CoverDock, replace `CoverDock.exe` with the new file, and open it.
 
 </details>
 
@@ -181,7 +188,9 @@ No, only Apple Music on Windows 10 and 11.
 <details>
 <summary><b>How do I remove it?</b></summary>
 
-Turn off **Start with Windows**, click **Sign out**, then quit. Delete `CoverDock.exe` and the folder `%LOCALAPPDATA%\CoverDock`. Nothing else is left behind, except images you saved in **Pictures > CoverDock**.
+At the bottom of the settings, click **Uninstall CoverDock**. You can also do it from Windows, in **Settings > Apps > Installed apps**. It removes your sign-in and your settings. Then delete `CoverDock.exe` if it’s still there. The only thing left is the images you saved in **Pictures > CoverDock**.
+
+Before 1.4: turn off **Start with Windows**, sign out, quit, then delete `CoverDock.exe` and the folder `%LOCALAPPDATA%\CoverDock`.
 
 </details>
 

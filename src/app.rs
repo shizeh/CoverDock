@@ -9,7 +9,7 @@ use crate::{
     settings::{Settings, Theme},
     share,
     tray::{self, Tray},
-    update,
+    uninstall, update,
     win::{self, Seen},
 };
 use serde_json::{json, Value};
@@ -40,6 +40,7 @@ use wry::{
 const SITE: &str = "https://music.apple.com/";
 const UI_HOST: &str = "coverdock.localhost";
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:";
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 const TICK: Duration = Duration::from_millis(150);
 /// Thème de Windows et démarrage auto : relus de temps en temps, ils changent rarement.
 const RECHECK: Duration = Duration::from_secs(2);
@@ -62,7 +63,9 @@ enum Msg {
     Tray(Tray),
     Key(Said),
     /// Version plus récente disponible.
-    Newer(String),
+    Newer { version: String, direct: bool },
+    /// La nouvelle version est posée à côté de l'actuelle, ou pas.
+    Fetched(bool),
     /// Pochette d'une image à partager, prête pour le panneau.
     Art(Value),
 }
@@ -88,6 +91,8 @@ struct App {
     cache: [Option<Value>; 2],
     open: bool,
     had_focus: bool,
+    /// Ouvert par-dessus un jeu, sans lui prendre la main.
+    passive: bool,
     closed_at: Option<Instant>,
     grab: Option<i32>,
     /// Position imposée par la souris pendant un glisser.
@@ -95,11 +100,16 @@ struct App {
     busy: icons::Busy,
     /// Posé par-dessus une app en plein écran, avec son propre fond.
     floating: Cell<bool>,
+    /// Un jeu ou une vidéo occupe tout l'écran.
+    game: Cell<bool>,
     keys: Keys,
     /// Touches prises par un autre logiciel.
     keys_taken: String,
     check_updates: Arc<AtomicBool>,
     newer: String,
+    /// Le fichier de la nouvelle version peut être installé d'ici.
+    direct: bool,
+    updating: bool,
     proxy: EventLoopProxy<Msg>,
     log: Vec<String>,
     discord: Sender<Want>,
@@ -108,16 +118,58 @@ struct App {
     heard: bool,
     asked_at: Instant,
     later: Vec<(Instant, Later)>,
-    single: win::Single,
+    /// Rendu juste avant de laisser la place à une nouvelle version.
+    single: Option<win::Single>,
     ticked: Option<Instant>,
     checked: Instant,
 }
 
+fn data_dir() -> PathBuf {
+    std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("CoverDock")
+}
+
+/// Enlève l'app : démarrage, fiche Windows, connexion, réglages, puis le programme, mis à la corbeille.
+fn remove(sure: bool) {
+    let dir = data_dir();
+    let lang = Settings::load(&dir.join("settings.json")).lang;
+    if !sure && !win::confirm(lang.pick(
+        "Uninstall CoverDock?\n\nThis signs you out and removes your settings. Images you saved stay in Pictures > CoverDock.",
+        "Désinstaller CoverDock ?\n\nTu seras déconnecté et tes réglages seront supprimés. Tes images enregistrées restent dans Images > CoverDock.",
+        "¿Desinstalar CoverDock?\n\nSe cerrará tu sesión y se borrarán tus ajustes. Las imágenes guardadas siguen en Imágenes > CoverDock.",
+    )) {
+        return;
+    }
+    win::Single::ask_to_quit();
+    let Some(_single) = win::Single::when_free() else {
+        win::tell(lang.pick("CoverDock is still open. Quit it, then try again.", "CoverDock est encore ouvert. Quitte-le, puis réessaie.", "CoverDock sigue abierto. Ciérralo e inténtalo de nuevo."));
+        return;
+    };
+    win::set_autostart(false);
+    let clean = uninstall::clean(&dir, 20, Duration::from_millis(1000)).is_ok();
+    win::unlist_app();
+    let gone = std::env::current_exe().is_ok_and(|exe| win::recycle(&exe));
+    win::tell(match (clean, gone) {
+        (true, true) => lang.pick("CoverDock has been uninstalled.", "CoverDock est désinstallé.", "CoverDock se ha desinstalado."),
+        (true, false) => lang.pick("CoverDock has been uninstalled. You can now delete CoverDock.exe.", "CoverDock est désinstallé. Tu peux maintenant supprimer CoverDock.exe.", "CoverDock se ha desinstalado. Ya puedes borrar CoverDock.exe."),
+        (false, _) => lang.pick("CoverDock has been uninstalled, but a folder is still in use. After restarting your PC, delete %LOCALAPPDATA%\\CoverDock.", "CoverDock est désinstallé, mais un dossier est encore utilisé. Après avoir redémarré ton PC, supprime %LOCALAPPDATA%\\CoverDock.", "CoverDock se ha desinstalado, pero una carpeta sigue en uso. Después de reiniciar el PC, borra %LOCALAPPDATA%\\CoverDock."),
+    });
+}
+
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let Some(single) = win::Single::new() else { return Ok(()) };
-    let dir = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("CoverDock");
+    let asked = |name: &str| std::env::args().any(|a| a == name);
+    if asked(uninstall::UNINSTALL) {
+        remove(asked(uninstall::SURE));
+        return Ok(());
+    }
+    let updated = asked(update::UPDATED);
+    let Some(single) = (if updated { win::Single::when_free() } else { win::Single::new() }) else { return Ok(()) };
+    if let Ok(exe) = std::env::current_exe() {
+        update::tidy(&exe);
+    }
+    let dir = data_dir();
     win::from_old_name(&dir);
     win::follow_autostart();
+    win::list_app(VERSION, AUTHOR, LINKS[1].1);
     std::fs::create_dir_all(&dir)?;
     #[cfg(embed_loader)]
     win::load_webview2(&dir)?;
@@ -175,8 +227,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         std::thread::sleep(Duration::from_secs(45));
         loop {
             if allowed.load(Ordering::Relaxed) {
-                if let Some(v) = win::https_get(update::HOST, update::PATH).and_then(|a| update::newer(&String::from_utf8_lossy(&a), env!("CARGO_PKG_VERSION"))) {
-                    let _ = proxy.send_event(Msg::Newer(v));
+                let answer = win::https_get(update::HOST, update::PATH).map(|a| String::from_utf8_lossy(&a).into_owned()).unwrap_or_default();
+                if let Some(version) = update::newer(&answer, VERSION) {
+                    let _ = proxy.send_event(Msg::Newer { version, direct: update::file(&answer, VERSION).is_some() });
                 }
             }
             std::thread::sleep(Duration::from_secs(24 * 3600));
@@ -189,8 +242,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         settings, path, dirty: None, look: Value::Null,
         status: json!({ "t": "status", "s": "loading" }),
         cache: [None, None],
-        open: false, had_focus: false, closed_at: None, grab: None, held: None, busy: icons::watch(), floating: Cell::new(false), keys, keys_taken: String::new(), check_updates, newer: String::new(), proxy: events.create_proxy(), log: vec![],
-        heard: false, asked_at: Instant::now(), later: vec![], single,
+        open: false, had_focus: false, closed_at: None, grab: None, held: None, busy: icons::watch(), floating: Cell::new(false), game: Cell::new(false), keys, keys_taken: String::new(), check_updates, newer: String::new(), direct: false, updating: false, passive: false, proxy: events.create_proxy(), log: vec![],
+        heard: false, asked_at: Instant::now(), later: vec![], single: Some(single),
         ticked: None, checked: Instant::now(),
     };
     let proxy = events.create_proxy();
@@ -224,8 +277,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             Event::UserEvent(Msg::Key(Said::Pressed(k))) => app.key(k),
             Event::UserEvent(Msg::Art(m)) => app.tell_panel(&m),
-            Event::UserEvent(Msg::Newer(v)) => {
-                app.newer = v;
+            Event::UserEvent(Msg::Fetched(ok)) => quit = app.install(ok),
+            Event::UserEvent(Msg::Newer { version, direct }) => {
+                (app.newer, app.direct) = (version, direct);
                 app.refresh_config();
             }
             Event::UserEvent(Msg::Discord(s)) => {
@@ -241,6 +295,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             Event::NewEvents(_) => app.tick(),
             _ => {}
+        }
+        if app.single.as_ref().is_some_and(win::Single::told_to_quit) {
+            quit = true;
         }
         if night != app.settings.night_logo {
             night = app.settings.night_logo;
@@ -266,6 +323,14 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         *flow = if quit { ControlFlow::Exit } else { ControlFlow::WaitUntil(Instant::now() + TICK) };
     })
+}
+
+/// Télécharge la version la plus récente et la pose à côté, si c'est bien le fichier publié.
+fn fetch_update() -> Option<()> {
+    let answer = win::https_get(update::HOST, update::PATH)?;
+    let file = update::file(&String::from_utf8_lossy(&answer), VERSION)?;
+    let bytes = win::https_get(update::DOWNLOADS, &file.path).filter(|b| file.matches(b))?;
+    update::put(&std::env::current_exe().ok()?, &bytes).ok()
 }
 
 /// Dans Images\CoverDock, sans jamais écraser une image déjà là.
@@ -378,7 +443,7 @@ impl App {
             Theme::System => !win::light(false),
         };
         json!({ "t": "config", "view": s.view, "theme": s.theme, "lang": s.lang, "dark": dark, "taskbarLight": win::light(true),
-            "mediaKeys": s.media_keys, "solo": s.solo, "float": s.float, "floating": self.floating.get(), "shortcuts": s.shortcuts, "keysTaken": self.keys_taken, "updates": s.updates, "newer": if s.updates { self.newer.as_str() } else { "" }, "nightLogo": s.night_logo, "version": env!("CARGO_PKG_VERSION"), "author": AUTHOR, "links": LINKS.iter().map(|l| l.0).collect::<Vec<_>>(), "look": s.look,
+            "mediaKeys": s.media_keys, "solo": s.solo, "float": s.float, "floating": self.floating.get(), "shortcuts": s.shortcuts, "keysTaken": self.keys_taken, "updates": s.updates, "newer": if s.updates { self.newer.as_str() } else { "" }, "direct": self.direct, "updating": self.updating, "nightLogo": s.night_logo, "version": VERSION, "author": AUTHOR, "links": LINKS.iter().map(|l| l.0).collect::<Vec<_>>(), "look": s.look,
             "discord": s.discord, "discordTold": s.discord_told, "discordId": s.discord_id, "discordAsk": DISCORD_ID.is_empty(), "discordSays": if s.discord { self.discord_says } else { "" }, "keysLater": s.media_keys != self.keys_at_start, "autostart": win::autostart(), "askStartup": win::ask_autostart(s.startup_declined) })
     }
     fn refresh_config(&mut self) {
@@ -415,7 +480,7 @@ impl App {
                 }
                 // Rechargée pendant qu'on la regardait (changement de langue) : retour aux réglages.
                 if self.open {
-                    self.tell_panel(&json!({ "t": "open", "settings": true }));
+                    self.tell_panel(&json!({ "t": "open", "settings": true, "game": self.passive }));
                 }
             }
             Ui::TogglePanel if self.open => self.close_panel(),
@@ -483,7 +548,31 @@ impl App {
                 self.settings.updates = on;
                 self.check_updates.store(on, Ordering::Relaxed);
             }
-            Ui::GetUpdate => win::open_url(update::PAGE),
+            Ui::GetUpdate if self.updating => {}
+            Ui::GetUpdate if !self.direct => win::open_url(update::PAGE),
+            Ui::GetUpdate => {
+                self.updating = true;
+                self.refresh_config();
+                let proxy = self.proxy.clone();
+                std::thread::spawn(move || drop(proxy.send_event(Msg::Fetched(fetch_update().is_some()))));
+            }
+            Ui::Uninstall => {
+                let started = std::env::current_exe().and_then(|exe| std::process::Command::new(exe).args([uninstall::UNINSTALL, uninstall::SURE]).spawn());
+                if started.is_ok() {
+                    // Rien à enregistrer : tout va être effacé.
+                    self.dirty = None;
+                    return true;
+                }
+                self.tell_panel(&json!({ "t": "error", "msg": "Couldn’t uninstall. Try again." }));
+            }
+            Ui::Typing => {
+                if self.open && self.passive {
+                    let h = Self::h(&self.panel_win);
+                    win::set_passive(h, false);
+                    win::activate(h);
+                    let _ = self.panel.focus();
+                }
+            }
             Ui::CardArt { url } => {
                 let proxy = self.proxy.clone();
                 std::thread::spawn(move || {
@@ -523,7 +612,7 @@ impl App {
                 }
             }
             Ui::CopyLog => {
-                let head = format!("CoverDock {} · view {:?} · startup {}", env!("CARGO_PKG_VERSION"), self.settings.view, win::autostart_state());
+                let head = format!("CoverDock {} · view {:?} · startup {}", VERSION, self.settings.view, win::autostart_state());
                 self.tell_panel(&json!({ "t": "log", "text": format!("{head}\n{}", self.log.join("\n")) }));
             }
             Ui::SetAutostart { on } => {
@@ -539,6 +628,26 @@ impl App {
             self.refresh_config();
         }
         false
+    }
+
+    /// Échange les deux versions et lance la nouvelle. Rend vrai s'il faut quitter pour lui laisser la place.
+    fn install(&mut self, fetched: bool) -> bool {
+        self.save();
+        let done = fetched && std::env::current_exe().is_ok_and(|exe| {
+            self.single = None;
+            update::swap(&exe, || std::process::Command::new(&exe).arg(update::UPDATED).spawn().map(drop)).is_ok()
+        });
+        if !done {
+            if self.single.is_none() {
+                self.single = win::Single::new();
+            }
+            // L'app reste comme elle était : la page de téléchargement prend le relais.
+            (self.updating, self.direct) = (false, false);
+            self.log.push("update: could not install".into());
+            self.refresh_config();
+            self.tell_panel(&json!({ "t": "error", "msg": "Couldn’t update. Download the new version from GitHub." }));
+        }
+        done
     }
 
     fn key(&mut self, k: Key) {
@@ -611,6 +720,7 @@ impl App {
         let h = Self::h(&self.bar_win);
         let seen = tb.seen(&[h, Self::h(&self.panel_win), Self::h(&self.engine_win)]);
         let covered = matches!(seen, Seen::Away | Seen::Behind(_)) || seen == Seen::Ours && self.floating.get();
+        self.game.set(matches!(seen, Seen::Behind(_)) || seen == Seen::Ours && self.game.get());
         self.floating.set(covered && self.settings.float);
         if self.floating.get() && tb.rect.y > tb.screen.y {
             // Barre masquée automatiquement : on se pose là où elle apparaîtrait.
@@ -635,11 +745,19 @@ impl App {
         if let Some(m) = &self.cache[0] {
             self.tell_panel(m);
         }
-        self.tell_panel(&json!({ "t": "open", "settings": settings }));
+        self.passive = self.game.get();
+        self.tell_panel(&json!({ "t": "open", "settings": settings, "game": self.passive }));
         let _ = self.panel.set_visible(true);
-        self.panel_win.set_visible(true);
-        self.panel_win.set_focus();
-        let _ = self.panel.focus();
+        let panel = Self::h(&self.panel_win);
+        win::set_passive(panel, self.passive);
+        if self.passive {
+            // Un jeu en plein écran se réduirait s'il perdait la main.
+            win::show_passive(panel);
+        } else {
+            self.panel_win.set_visible(true);
+            self.panel_win.set_focus();
+            let _ = self.panel.focus();
+        }
         if !self.open {
             self.had_focus = false;
         }
@@ -651,6 +769,8 @@ impl App {
             self.closed_at = Some(Instant::now());
             self.tell_panel(&json!({ "t": "hidden" }));
             self.panel_win.set_visible(false);
+            // Montré sans passer par tao, il ne le sait pas visible.
+            win::hide(Self::h(&self.panel_win));
             let _ = self.panel.set_visible(false);
         }
     }
@@ -666,7 +786,7 @@ impl App {
         if floated != self.floating.get() {
             self.refresh_config();
         }
-        if self.single.asked() {
+        if self.single.as_ref().is_some_and(win::Single::asked) {
             self.open_panel(false);
         }
         if self.open {
@@ -674,6 +794,15 @@ impl App {
             let front = win::foreground();
             if front == Self::h(&self.panel_win) {
                 self.had_focus = true;
+            } else if self.passive {
+                // Retour au jeu après la recherche : le panneau reste. Jeu quitté : il se ferme.
+                if self.had_focus {
+                    self.had_focus = false;
+                    win::set_passive(Self::h(&self.panel_win), true);
+                }
+                if !self.game.get() {
+                    self.close_panel();
+                }
             } else if self.had_focus && front != Self::h(&self.bar_win) {
                 self.close_panel();
             }

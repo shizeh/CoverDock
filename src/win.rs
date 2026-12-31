@@ -7,7 +7,7 @@ use std::{ffi::c_void, ptr::null};
 use windows_sys::{
     core::w,
     Win32::{
-        Foundation::{GetLastError, ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, HANDLE, HWND, POINT, RECT, WAIT_OBJECT_0},
+        Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, HANDLE, HWND, POINT, RECT, WAIT_OBJECT_0},
         Graphics::{
             Dwm::{DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND},
             Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTOPRIMARY},
@@ -155,6 +155,21 @@ pub fn place_panel(h: HWND, r: Rect) {
         SetWindowPos(h, HWND_TOPMOST, r.x, r.y, r.w, r.h, SWP_NOACTIVATE);
     }
 }
+/// Par-dessus un jeu : le panneau reçoit les clics sans que le jeu perde la main.
+pub fn set_passive(h: HWND, on: bool) {
+    unsafe {
+        let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+        let bit = WS_EX_NOACTIVATE as isize;
+        SetWindowLongPtrW(h, GWL_EXSTYLE, if on { ex | bit } else { ex & !bit });
+    }
+}
+pub fn show_passive(h: HWND) {
+    unsafe { ShowWindow(h, SW_SHOWNOACTIVATE) };
+}
+/// Pour écrire dans la recherche, il faut bien le clavier.
+pub fn activate(h: HWND) {
+    unsafe { SetForegroundWindow(h) };
+}
 pub fn foreground() -> HWND {
     unsafe { GetForegroundWindow() }
 }
@@ -265,21 +280,115 @@ pub fn load_webview2(dir: &std::path::Path) -> std::io::Result<()> {
 }
 
 /// Une seule copie à la fois : relancer l'app ouvre le panneau de celle qui tourne.
-pub struct Single(HANDLE);
+/// Le second signal lui demande de se fermer, pour la désinstallation.
+pub struct Single {
+    open: HANDLE,
+    quit: HANDLE,
+}
+const OPEN: windows_sys::core::PCWSTR = w!("Local\\CoverDockOpen");
+const QUIT: windows_sys::core::PCWSTR = w!("Local\\CoverDockQuit");
 impl Single {
-    pub fn new() -> Option<Self> {
+    /// Rien si une copie tourne déjà.
+    fn take() -> Result<Self, HANDLE> {
         unsafe {
-            let e = CreateEventW(null(), 0, 0, w!("Local\\CoverDockOpen"));
+            let open = CreateEventW(null(), 0, 0, OPEN);
             if GetLastError() == ERROR_ALREADY_EXISTS {
-                SetEvent(e);
-                return None;
+                return Err(open);
             }
-            Some(Self(e))
+            Ok(Self { open, quit: CreateEventW(null(), 0, 0, QUIT) })
+        }
+    }
+    pub fn new() -> Option<Self> {
+        Self::take().map_err(|e| unsafe {
+            SetEvent(e);
+            CloseHandle(e);
+        }).ok()
+    }
+    /// Attend que l'autre copie ait fini, et que son navigateur se ferme.
+    pub fn when_free() -> Option<Self> {
+        for _ in 0..150 {
+            match Self::take() {
+                Ok(s) => {
+                    std::thread::sleep(std::time::Duration::from_millis(2500));
+                    return Some(s);
+                }
+                Err(e) => unsafe { CloseHandle(e) },
+            };
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        None
+    }
+    pub fn ask_to_quit() {
+        unsafe {
+            let e = CreateEventW(null(), 0, 0, QUIT);
+            // Personne n'écoute : le signal disparaît avec nous.
+            SetEvent(e);
+            CloseHandle(e);
         }
     }
     pub fn asked(&self) -> bool {
-        unsafe { WaitForSingleObject(self.0, 0) == WAIT_OBJECT_0 }
+        unsafe { WaitForSingleObject(self.open, 0) == WAIT_OBJECT_0 }
     }
+    pub fn told_to_quit(&self) -> bool {
+        unsafe { WaitForSingleObject(self.quit, 0) == WAIT_OBJECT_0 }
+    }
+}
+impl Drop for Single {
+    fn drop(&mut self) {
+        unsafe {
+            CloseHandle(self.open);
+            CloseHandle(self.quit);
+        }
+    }
+}
+
+/// La fiche de CoverDock dans les applications installées de Windows.
+const CARD: windows_sys::core::PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\CoverDock");
+/// Tenue à jour à chaque lancement : la version et l'emplacement peuvent avoir changé.
+/// Pas d'InstallLocation : l'app est souvent sur le Bureau, et des nettoyeurs vident ce dossier.
+pub fn list_app(version: &str, author: &str, site: &str) {
+    let Ok(exe) = std::env::current_exe() else { return };
+    if exe.starts_with(std::env::temp_dir()) {
+        return;
+    }
+    let path = exe.display().to_string();
+    let remove = format!("\"{path}\" {}", crate::uninstall::UNINSTALL);
+    unsafe {
+        for (name, v) in [("DisplayName", "CoverDock"), ("DisplayVersion", version), ("Publisher", author), ("URLInfoAbout", site),
+            ("DisplayIcon", &path), ("UninstallString", &remove)] {
+            let v = wide(v);
+            RegSetKeyValueW(HKEY_CURRENT_USER, CARD, wide(name).as_ptr(), REG_SZ, v.as_ptr().cast(), (v.len() * 2) as u32);
+        }
+        let one = 1u32;
+        for name in [w!("NoModify"), w!("NoRepair")] {
+            RegSetKeyValueW(HKEY_CURRENT_USER, CARD, name, REG_DWORD, (&raw const one).cast(), 4);
+        }
+    }
+}
+pub fn unlist_app() {
+    unsafe { RegDeleteKeyW(HKEY_CURRENT_USER, CARD) };
+}
+
+pub fn confirm(text: &str) -> bool {
+    unsafe { MessageBoxW(std::ptr::null_mut(), wide(text).as_ptr(), w!("CoverDock"), MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) == IDYES }
+}
+pub fn tell(text: &str) {
+    unsafe { MessageBoxW(std::ptr::null_mut(), wide(text).as_ptr(), w!("CoverDock"), MB_ICONINFORMATION | MB_SETFOREGROUND) };
+}
+/// Met un fichier à la corbeille. Vrai s'il n'est plus à sa place.
+pub fn recycle(path: &std::path::Path) -> bool {
+    use windows_sys::Win32::UI::Shell::{SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FO_DELETE, SHFILEOPSTRUCTW};
+    // La liste se termine par deux zéros.
+    let mut from = wide(&path.to_string_lossy());
+    from.push(0);
+    unsafe {
+        let mut op: SHFILEOPSTRUCTW = std::mem::zeroed();
+        op.wFunc = FO_DELETE;
+        op.pFrom = from.as_ptr();
+        op.fFlags = (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT) as u16;
+        SHFileOperationW(&mut op);
+    }
+    !path.exists()
 }
 
 pub const NONE: HWND = std::ptr::null_mut();
@@ -296,7 +405,7 @@ pub fn pictures() -> Option<std::path::PathBuf> {
     }
 }
 
-/// Lit une petite page en HTTPS. Rien en cas de problème.
+/// Lit une page ou un petit fichier en HTTPS. Rien en cas de problème.
 pub fn https_get(host: &str, path: &str) -> Option<Vec<u8>> {
     use windows_sys::Win32::Networking::WinHttp::*;
     struct Handle(*mut c_void);
@@ -330,7 +439,7 @@ pub fn https_get(host: &str, path: &str) -> Option<Vec<u8>> {
                 return Some(out);
             }
             out.extend_from_slice(&part[..n as usize]);
-            if out.len() > 4 << 20 {
+            if out.len() > 32 << 20 {
                 return None;
             }
         }

@@ -20,6 +20,11 @@
 
 ---
 
+> [!IMPORTANT]
+> **Tu as déjà CoverDock 1.3 ou une version plus ancienne ?** Fais une dernière mise à jour à la main : [télécharge la dernière version](../../../releases/latest/download/CoverDock.exe), quitte CoverDock, remplace ton ancien `CoverDock.exe` et ouvre le nouveau. Tu restes connecté.
+>
+> À partir de la 1.4, les mises à jour s’installent en un clic depuis les réglages. Ta version est écrite tout en bas des réglages.
+
 ## Pour commencer
 
 <table>
@@ -94,7 +99,7 @@
 | Tu veux | Fais ça |
 | --- | --- |
 | Le lancer avec Windows | **Lancer au démarrage** |
-| Le garder visible en jeu | **Rester visible en plein écran** (jeu en plein écran fenêtré) |
+| Le garder visible en jeu | **Rester visible en plein écran**. Si le jeu se réduit, passe-le en fenêtré plein écran |
 | N’afficher que la pochette | **Pochette seule dans la barre** |
 | Changer les couleurs, la taille et les boutons | **Personnaliser les couleurs et la barre** |
 | Couper le statut Discord | **Afficher le titre en cours** |
@@ -121,7 +126,7 @@ Dans le panneau :
 ## Bon à savoir
 
 - **Ce n’est pas officiel.** CoverDock passe par music.apple.com dans une fenêtre cachée, et les paroles viennent du même site. Apple ne propose ni ne soutient cet usage : un changement de leur côté peut tout casser.
-- **Vie privée.** CoverDock ne lit jamais ton mot de passe et ne te suit pas. Ta connexion et tes réglages restent sur ton PC, dans `%LOCALAPPDATA%\CoverDock`. Il parle à Apple, à l’app Discord de ton PC si elle est ouverte, et à GitHub une fois par jour pour savoir si une nouvelle version existe (ça se coupe dans les réglages).
+- **Vie privée.** CoverDock ne lit jamais ton mot de passe et ne te suit pas. Ta connexion et tes réglages restent sur ton PC, dans `%LOCALAPPDATA%\CoverDock`. Il parle à Apple, à l’app Discord de ton PC si elle est ouverte, et à GitHub une fois par jour pour savoir si une nouvelle version existe (ça se coupe dans les réglages). Une nouvelle version n’est téléchargée que si tu cliques sur **Mettre à jour**.
 - **Le statut Discord** est activé par défaut. Tous ceux qui voient ton statut voient ton son. CoverDock te prévient la première fois, avant de partager quoi que ce soit.
 - **Un souci ?** Réglages, **Copier le diagnostic**, puis colle-le dans une [issue](../../../issues). Il contient des heures et des codes d’erreur, pas tes titres ni ton compte.
 
@@ -146,7 +151,9 @@ Si le tien bloque CoverDock, ne force pas. Dis-le-moi dans une [issue](../../../
 <details>
 <summary><b>Comment mettre à jour ?</b></summary>
 
-CoverDock te prévient quand une version sort. Quitte-le, remplace `CoverDock.exe` par le nouveau fichier, et ouvre-le. Tu restes connecté.
+À partir de la 1.4, quand CoverDock te prévient d’une nouvelle version, ouvre les réglages et clique sur **Mettre à jour**. Il télécharge le fichier depuis cette page, le vérifie, puis redémarre. Tu restes connecté.
+
+Sur une version plus ancienne, ou si ça échoue : quitte CoverDock, remplace `CoverDock.exe` par le nouveau fichier, et ouvre-le.
 
 </details>
 
@@ -181,7 +188,9 @@ Non, seulement Apple Music sur Windows 10 et 11.
 <details>
 <summary><b>Comment le supprimer ?</b></summary>
 
-Coupe **Lancer au démarrage**, clique sur **Se déconnecter**, puis quitte. Supprime `CoverDock.exe` et le dossier `%LOCALAPPDATA%\CoverDock`. Il ne reste rien d’autre, à part les images enregistrées dans **Images > CoverDock**.
+En bas des réglages, clique sur **Désinstaller CoverDock**. Tu peux aussi passer par Windows, dans **Paramètres > Applications > Applications installées**. Ta connexion et tes réglages sont supprimés. Supprime ensuite `CoverDock.exe` s’il est encore là. Il ne reste que les images enregistrées dans **Images > CoverDock**.
+
+Avant la 1.4 : coupe **Lancer au démarrage**, déconnecte-toi, quitte, puis supprime `CoverDock.exe` et le dossier `%LOCALAPPDATA%\CoverDock`.
 
 </details>
 

@@ -167,6 +167,20 @@ def main():
         d = page('panel.html', 360, 640); C = {**CFG, 'discord': True, 'discordAsk': False, 'discordTold': False}; on(d, C); on(d, dict(t='status', s='ready')); on(d, STATE); d.evaluate('sent.length=0')
         assert not d.locator('#note').is_visible(); on(d, dict(t='open', settings=False)); assert d.locator('#note').is_visible() and sent(d) == dict(t='discordTold'); shot(d, 'note')
         d.click('#noteOff'); assert not d.locator('#note').is_visible() and sent(d) == dict(t='setDiscord', on=False, id=''); on(d, dict(t='open', settings=False)); assert not d.locator('#note').is_visible()
+        # Mise à jour en un clic : proposée, en cours, impossible (retour au téléchargement).
+        u = page('panel.html', 360, 640); N = {**CFG, 'updates': True, 'newer': '1.5', 'direct': True}; on(u, dict(t='status', s='ready')); on(u, STATE); on(u, N); on(u, dict(t='open', settings=True))
+        assert u.inner_text('#getNew') == 'Mettre à jour' and 'redémarrer' in u.inner_text('#newHow'); shot(u, 'maj14'); u.click('#getNew'); assert sent(u) == dict(t='getUpdate')
+        on(u, {**N, 'updating': True}); assert u.locator('#getNew').is_disabled() and u.inner_text('#getNew') == 'Mise à jour…'
+        on(u, {**N, 'direct': False}); assert u.inner_text('#getNew') == 'Télécharger' and u.inner_text('#newHow') == ''
+        # Par-dessus un jeu : une croix, et le clavier demandé seulement pour écrire.
+        assert u.locator('#game').is_hidden(); on(u, dict(t='open', settings=False, game=True)); assert u.locator('#game').is_visible(); shot(u, 'jeu')
+        q = u.evaluate('sent.length'); u.click('#now .toggle'); assert u.evaluate("n=>sent.slice(n).some(m=>m.t==='typing')", q) is False
+        u.click('#nowFind'); assert u.evaluate("sent.some(m=>m.t==='typing')") and u.locator('#library').is_visible(); shot(u, 'jeu2'); u.click('#gameX'); assert sent(u) == dict(t='closePanel')
+        on(u, dict(t='open', settings=False)); q = u.evaluate('sent.length'); u.click('#q'); assert u.evaluate("n=>sent.slice(n).some(m=>m.t==='typing')", q) is False and u.locator('#game').is_hidden(); u.close()
+        # Désinstaller : jamais sans confirmation.
+        u = page('panel.html', 360, 640); on(u, CFG); on(u, dict(t='status', s='ready')); on(u, STATE); on(u, dict(t='open', settings=True)); n = "sent.some(m=>m.t==='uninstall')"
+        u.click('#bye'); assert u.locator('#sure').is_visible() and not u.evaluate(n); shot(u, 'desinstaller'); u.keyboard.press('Escape'); assert u.locator('#sure').is_hidden() and u.locator('#settings').is_visible()
+        u.click('#bye'); u.click('#byeNo'); assert u.locator('#sure').is_hidden() and not u.evaluate(n); u.click('#bye'); u.click('#byeYes'); assert u.evaluate(n); u.close()
         # Première fois : Windows d'abord, Discord seulement après la réponse. Un non est respecté.
         w = page('panel.html', 360, 640); on(w, {**C, 'askStartup': True}); on(w, dict(t='status', s='ready')); on(w, STATE); assert w.locator('#boot').is_hidden(); on(w, dict(t='open', settings=False)); assert w.locator('#boot').is_visible() and w.locator('#note').is_hidden() and not w.evaluate("sent.some(m=>m.t==='discordTold')"); shot(w, 'demarrage')
         w.click('#bootYes'); assert w.evaluate("sent.some(m=>m.t==='setAutostart'&&m.on===true)") and w.locator('#boot').is_hidden() and w.locator('#note').is_visible(); w.click('#noteOk'); on(w, dict(t='open', settings=False)); assert w.locator('#boot').is_hidden(); w.close()
