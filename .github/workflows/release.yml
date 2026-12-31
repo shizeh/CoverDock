@@ -1,0 +1,58 @@
+# Builds CoverDock.exe on GitHub's own Windows machines, from the code in this repository,
+# and prepares a release. Nothing is public until someone opens the draft and publishes it.
+# To run it: Actions > Release > Run workflow. The version comes from Cargo.toml.
+name: Release
+on:
+  workflow_dispatch:
+permissions:
+  contents: write # create the draft release
+  id-token: write # sign the proof of where the file was built
+  attestations: write
+env:
+  CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+
+      - name: Read the version
+        id: v
+        run: |
+          $v = (cargo metadata --no-deps --format-version 1 --locked | ConvertFrom-Json).packages[0].version
+          $state = gh release view "v$v" --json isDraft --jq .isDraft 2>$null
+          if ($state -eq 'false') { throw "v$v is already published. Raise the version in Cargo.toml first." }
+          if ($state -eq 'true') { gh release delete "v$v" --yes; if ($LASTEXITCODE) { exit 1 } }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          exit 0
+
+      - run: cargo test --locked --target x86_64-pc-windows-msvc
+      - run: cargo build --release --locked --target x86_64-pc-windows-msvc
+      - run: Copy-Item target/x86_64-pc-windows-msvc/release/coverdock.exe CoverDock.exe
+
+      # Opens the app for a few seconds. Only a warning: the build machine has no real desktop.
+      - name: Try to open it
+        continue-on-error: true
+        run: |
+          $p = Start-Process ./CoverDock.exe -PassThru
+          Start-Sleep 20
+          $p.Refresh()
+          if ($p.HasExited) { throw "CoverDock closed by itself, code $($p.ExitCode)" }
+          $page = Test-Path "$env:LOCALAPPDATA/CoverDock/WebView2"
+          Stop-Process $p -Force
+          if (-not $page) { throw "The web page was not created" }
+          "CoverDock stayed open."
+
+      - name: Prove where it was built
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: CoverDock.exe
+
+      - name: Prepare the draft release
+        run: |
+          $sum = (Get-FileHash CoverDock.exe -Algorithm SHA256).Hash.ToLower()
+          $text = (Get-Content docs/release.md -Raw) + "`n<sub>Built by GitHub from this repository. SHA-256: ``$sum``</sub>`n"
+          Set-Content notes.md $text -Encoding utf8NoBOM
+          gh release create "v${{ steps.v.outputs.version }}" CoverDock.exe --draft --target $env:GITHUB_SHA --title "CoverDock ${{ steps.v.outputs.version }}" --notes-file notes.md
