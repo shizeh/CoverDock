@@ -146,6 +146,8 @@ No. You only need an Apple Music subscription and CoverDock.
 
 CoverDock isn’t signed, because a certificate costs money every year. Windows doesn’t know the file yet, so it warns you. Antivirus tools can also flag a new version by mistake.
 
+From version 1.4.1, the file on the releases page is built by GitHub from the code you see here, not on my computer. With [GitHub’s tool](https://cli.github.com) you can check it: `gh attestation verify CoverDock.exe -R shizeh/CoverDock`. This proves where the file comes from. It isn’t an antivirus check.
+
 With Microsoft Defender, a name ending in `!ml`, like `Trojan:Win32/Wacatac.B!ml`, is an automatic guess, not a match with a known virus. That can be a mistake, but don’t allow the file just because this page says so:
 
 1. Leave it blocked or in quarantine.
@@ -205,7 +207,7 @@ Before 1.4: turn off **Start with Windows**, sign out, quit, then delete `CoverD
 <details>
 <summary><b>Build it yourself</b></summary>
 
-Install [Rust](https://rustup.rs), then run `cargo build --release` on Windows. `build.sh` cross-compiles a single file from Ubuntu 24.04.
+Install [Rust](https://rustup.rs), then run `cargo build --release` on Windows. `build.sh` cross-compiles a single file from Ubuntu 24.04. Official releases come from `.github/workflows/release.yml`.
 
 - `src/`: windows, taskbar, tray icon, Discord (Rust, [tao](https://github.com/tauri-apps/tao) and [wry](https://github.com/tauri-apps/wry))
 - `ui/`: the taskbar player and the panel, and `engine.js`, which talks to Apple Music’s web player

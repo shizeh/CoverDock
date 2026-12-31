@@ -146,6 +146,8 @@ No. Solo necesitas una suscripción a Apple Music y CoverDock.
 
 CoverDock no está firmado, porque un certificado se paga cada año. Windows todavía no conoce el archivo, así que avisa. Un antivirus también puede equivocarse con una versión nueva.
 
+Desde la versión 1.4.1, el archivo de la página de versiones lo crea GitHub con el código que ves aquí, no mi ordenador. Con [la herramienta de GitHub](https://cli.github.com) puedes comprobarlo: `gh attestation verify CoverDock.exe -R shizeh/CoverDock`. Eso demuestra de dónde viene el archivo. No es un análisis antivirus.
+
 Con Microsoft Defender, un nombre que termina en `!ml`, como `Trojan:Win32/Wacatac.B!ml`, es una estimación automática, no un virus reconocido. Puede ser un error, pero no permitas el archivo solo porque lo diga esta página:
 
 1. Déjalo bloqueado o en cuarentena.
